@@ -513,7 +513,7 @@ class SchemaContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("save_unconfirmed", tools["upload_assignment_files"].output_schema["properties"]["status"]["enum"])
         self.assertFalse(tools["configuration_status"].annotations.open_world_hint)
         total = sum(len(json.dumps(tool.model_dump(by_alias=True, exclude_none=True), ensure_ascii=False)) for tool in tools.values())
-        self.assertLess(total, 17_000)
+        self.assertLess(total, 19_000)  # Incluye las herramientas de disponibilidad de entregas.
 
 
 if __name__ == "__main__":
