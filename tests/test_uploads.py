@@ -9,6 +9,7 @@ from playwright.sync_api import sync_playwright
 
 from moodle_tasks.config import Config
 from moodle_tasks.assignment import forbids_upload
+from moodle_tasks.availability import check_upload_availability
 from moodle_tasks.uploads import moodle_name, upload_files
 
 from helpers import make_docx, make_pdf
@@ -40,6 +41,26 @@ class AssignmentUploadTests(unittest.TestCase):
 
     def tearDown(self):
         self.page.close()
+
+    def test_check_upload_availability_reads_form_without_saving(self):
+        self.state["dates"] = "Cierre: lunes, 1 de enero de 2024, 23:59"
+        result = check_upload_availability(self.page, self.config, 1)
+        self.assertIs(result["upload_available"], True)
+        self.assertTrue(result["due_at"].startswith("2024-01-01"))
+        self.assertEqual(self.state["posts"], [])
+
+    def test_check_upload_availability_disabled_save_is_inconclusive(self):
+        self.state["save_control"] = '<button type="submit" disabled>Guardar cambios</button>'
+        self.assertIsNone(check_upload_availability(self.page, self.config, 1)["upload_available"])
+        self.assertIsNone(self.state["saved_files"])
+
+    def test_check_upload_availability_closed_or_inconclusive(self):
+        self.state["closed"] = True
+        self.assertIs(check_upload_availability(self.page, self.config, 1)["upload_available"], False)
+        self.state["closed"] = False
+        self.state["has_filemanager"] = False
+        self.assertIsNone(check_upload_availability(self.page, self.config, 1)["upload_available"])
+        self.assertEqual(self.state["posts"], [])
 
     def respond(self, route):
         request = route.request
@@ -90,7 +111,7 @@ class AssignmentUploadTests(unittest.TestCase):
         closed_text = "<p>Esta tarea está cerrada</p>" if self.state["closed"] else ""
         banner = '<div class="alert alert-danger">Mantenimiento programado el sábado</div>' if self.state["banner"] else ""
         return f'''<!doctype html><html><body>{banner}<main id="region-main">
-          <h1>Tarea de ejemplo</h1><div id="intro">{self.state["description"]}</div>{closed_text}
+          <h1>Tarea de ejemplo</h1><div class="activity-dates">{self.state.get("dates", "")}</div><div id="intro">{self.state["description"]}</div>{closed_text}
           <table class="submissionstatustable"><tr><th>Estado de la entrega</th><td>{status}{self.state["status_extra"]}</td></tr>
           <tr><th>Archivos enviados</th><td class="files">{links}</td></tr></table>{grade}
         </main></body></html>'''

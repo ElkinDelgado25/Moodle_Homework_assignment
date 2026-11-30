@@ -33,6 +33,43 @@ def text_of(result) -> str:
 
 
 class MCPTests(unittest.IsolatedAsyncioTestCase):
+    async def test_overdue_upload_availability_checks_all_and_reports_uncertainty(self):
+        tasks = [Assignment(f"Tarea {i}", f"https://moodle.test/mod/assign/view.php?id={i}", "", "", "", False,
+                            course="Materia", due_at="2020-01-01T00:00:00") for i in range(1, 5)]
+        details = [
+            {"assignment_id": 1, "title": "Tarea 1", "due_at": "2020-01-01T00:00:00", "upload_available": True, "reason": "Abierta"},
+            {"assignment_id": 2, "title": "Tarea 2", "due_at": "2020-01-01T00:00:00", "upload_available": False, "reason": "Cerrada"},
+            {"assignment_id": 3, "title": "Tarea 3", "due_at": "9999-01-01T00:00:00", "upload_available": True, "reason": "Prórroga"},
+            RuntimeError("No disponible"),
+        ]
+        def collect(_settings, **kwargs):
+            self.assertEqual((kwargs["mode"], kwargs["limit"], kwargs["only_pending"]), ("overdue", None, False))
+            kwargs["stats"]["candidates_checked"] = 4
+            return tasks, []
+        with fake_browser(), patch("moodle_tasks.server.load_config", return_value=SETTINGS), patch(
+            "moodle_tasks.server.collect_assignments", side_effect=collect
+        ), patch("moodle_tasks.server.check_upload_availability", side_effect=details):
+            async with Client(create_server()) as client:
+                result = await client.call_tool("list_overdue_upload_availability", {})
+                self.assertFalse(result.is_error)
+                data = result.structured_content
+                self.assertEqual([item["assignment_id"] for item in data["assignments"]], [1, 2, 4])
+                self.assertEqual([item["upload_available"] for item in data["assignments"]], [True, False, None])
+                self.assertTrue(data["incomplete"])
+                self.assertIn("No disponible", data["assignments"][2]["reason"])
+
+    async def test_check_upload_availability_tool(self):
+        expected = {"assignment_id": 9, "title": "Tarea", "upload_available": True,
+                    "reason": "Formulario habilitado"}
+        with fake_browser(), patch("moodle_tasks.server.load_config", return_value=SETTINGS), patch(
+            "moodle_tasks.server.check_upload_availability", return_value=expected
+        ) as check:
+            async with Client(create_server()) as client:
+                result = await client.call_tool("check_assignment_upload_availability", {"assignment_id": 9})
+                self.assertFalse(result.is_error)
+                self.assertEqual(result.structured_content, expected)
+                self.assertEqual(check.call_args.args[2], 9)
+
     async def test_server_instructions_are_short_and_keep_the_key_rules(self):
         self.assertLess(len(INSTRUCTIONS), 2500)
         for phrase in ("solo muestra una URL", "No explores archivos locales", "build_delivery_document",
@@ -123,7 +160,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                 tools = await client.list_tools()
                 names = {tool.name for tool in tools.tools}
                 self.assertEqual(names, {"configuration_status", "check_moodle_connection", "list_assignments",
-                                         "get_assignment", "download_assignment_attachments", "upload_assignment_files",
+                                         "get_assignment", "check_assignment_upload_availability", "list_overdue_upload_availability", "download_assignment_attachments", "upload_assignment_files",
                                          "get_document_template", "build_delivery_document", "finish_delivery"})
                 writers = ("download_assignment_attachments", "upload_assignment_files", "build_delivery_document", "finish_delivery")
                 self.assertTrue(all(tool.annotations.read_only_hint for tool in tools.tools if tool.name not in writers))
@@ -132,7 +169,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                 for tool in tools.tools:
                     self.assertLess(len(tool.description or ""), 700, tool.name)
                 total = sum(len(json.dumps(tool.model_dump(by_alias=True, exclude_none=True), ensure_ascii=False)) for tool in tools.tools)
-                self.assertLess(total, 16000)
+                self.assertLess(total, 19000)  # Incluye las consultas de disponibilidad.
                 result = await client.call_tool("configuration_status")
                 self.assertEqual(result.structured_content, {"configured": True, "missing_variables": []})
                 self.assertNotIn("private-test-password", str(result))
