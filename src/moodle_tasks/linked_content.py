@@ -151,7 +151,7 @@ def validate_public_url(url: str) -> None:
         raise ValueError("El enlace apunta a una dirección local o privada.")
 
 
-def _slice(result: dict, text: str, offset: int, max_chars: int) -> None:
+def slice_text(result: dict, text: str, offset: int, max_chars: int) -> None:
     """Tramo del texto desde offset; next_offset permite pedir el resto con otra llamada."""
     end = offset + max_chars
     result.update(content=text[offset:end], truncated=len(text) > end, total_chars=len(text))
@@ -272,7 +272,7 @@ def _page_text(page, state: dict, deadline: float) -> dict | Exception:
 def _page_resource(link: dict[str, str], page: dict, max_chars: int, offset: int) -> dict:
     result = dict(link, kind="page", content="", truncated=False)
     result.update(resolved_url=page["resolved_url"], title=page["title"])
-    _slice(result, page["text"], offset, max_chars)
+    slice_text(result, page["text"], offset, max_chars)
     return result
 
 

@@ -57,10 +57,11 @@ def _plain(path: Path) -> str:
 READERS = {".pdf": _pdf, ".docx": _docx, ".pptx": _pptx, **{suffix: _plain for suffix in PLAIN_SUFFIXES}}
 
 
-def extract_text(path: Path, max_chars: int = MAX_FILE_CHARS) -> dict:
+def extract_text(path: Path, max_chars: int = MAX_FILE_CHARS, offset: int = 0) -> dict:
     """Campos de texto para el resultado de una descarga; vacío si el formato no tiene texto legible aquí.
 
-    El texto es material de la actividad: se entrega tal cual, recortado a max_chars.
+    El texto es material de la actividad: se entrega tal cual, recortado a max_chars desde offset (un
+    material largo se lee por tramos).
     """
     reader = READERS.get(path.suffix.lower())
     if reader is None:
@@ -77,7 +78,7 @@ def extract_text(path: Path, max_chars: int = MAX_FILE_CHARS) -> dict:
         return {"text_error": "El archivo no contiene texto extraíble (puede ser un documento escaneado)."}
     if max_chars <= 0:
         return {"text_chars": len(text), "text_truncated": True}
-    result: dict = {"text": text[:max_chars], "text_chars": len(text)}
-    if len(text) > max_chars:
+    result: dict = {"text": text[offset:offset + max_chars], "text_chars": len(text)}
+    if len(text) > offset + max_chars:
         result["text_truncated"] = True
     return result

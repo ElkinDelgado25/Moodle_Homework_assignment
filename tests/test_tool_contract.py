@@ -473,10 +473,10 @@ class AttachmentTextTests(unittest.TestCase):
 class LinkedContinuationTests(unittest.TestCase):
     def test_truncated_link_can_be_continued_from_its_next_offset(self):
         result: dict = {}
-        linked_content._slice(result, "abcdefghij", 0, 4)
+        linked_content.slice_text(result, "abcdefghij", 0, 4)
         self.assertEqual(result, {"content": "abcd", "truncated": True, "total_chars": 10, "next_offset": 4})
         rest: dict = {}
-        linked_content._slice(rest, "abcdefghij", 4, 30)
+        linked_content.slice_text(rest, "abcdefghij", 4, 30)
         self.assertEqual(rest, {"content": "efghij", "truncated": False, "total_chars": 10, "offset": 4})
 
     def test_continuation_only_reads_a_link_of_the_assignment(self):
@@ -513,7 +513,9 @@ class SchemaContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("save_unconfirmed", tools["upload_assignment_files"].output_schema["properties"]["status"]["enum"])
         self.assertFalse(tools["configuration_status"].annotations.open_world_hint)
         total = sum(len(json.dumps(tool.model_dump(by_alias=True, exclude_none=True), ensure_ascii=False)) for tool in tools.values())
-        self.assertLess(total, 19_000)  # Incluye las herramientas de disponibilidad de entregas.
+        self.assertLess(total, 28_000)  # Incluye material de estudio, notas, foros, agenda y mensajes.
+        self.assertFalse(tools["reply_to_forum"].annotations.read_only_hint)
+        self.assertTrue(tools["list_quizzes"].annotations.read_only_hint)
 
 
 if __name__ == "__main__":

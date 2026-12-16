@@ -9,11 +9,12 @@ MoodleServiceError y la búsqueda vuelve a leer la página.
 import json
 import re
 from datetime import datetime
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 from playwright.sync_api import Page
 
 from .config import Config
+from .urls import same_origin
 
 SERVICE_TIMEOUT_MS = 15_000
 EVENTS_PER_REQUEST = 50          # máximo que admite core_calendar_get_action_events_by_timesort
@@ -53,7 +54,15 @@ def sesskey(page: Page) -> str:
 
 
 def call_service(page: Page, config: Config, method: str, args: dict) -> dict:
-    """Un servicio de /lib/ajax/service.php con la sesión y la clave de la página abierta."""
+    """Un servicio de /lib/ajax/service.php que devuelve un objeto."""
+    data = service_data(page, config, method, args)
+    if not isinstance(data, dict):
+        raise MoodleServiceError(f"{method} devolvió datos inesperados.")
+    return data
+
+
+def service_data(page: Page, config: Config, method: str, args: dict):
+    """Un servicio de /lib/ajax/service.php con la sesión y la clave de la página abierta; sus datos tal cual."""
     url = f"{config.base_url}/lib/ajax/service.php?sesskey={sesskey(page)}&info={method}"
     body = json.dumps([{"index": 0, "methodname": method, "args": args}])
     try:
@@ -75,10 +84,53 @@ def call_service(page: Page, config: Config, method: str, args: dict) -> dict:
     if result.get("error"):
         exception = result.get("exception") or {}
         raise MoodleServiceError(f"{method} devolvió un error: {exception.get('errorcode') or 'desconocido'}")
-    data = result.get("data")
-    if not isinstance(data, dict):
-        raise MoodleServiceError(f"{method} devolvió datos inesperados.")
-    return data
+    return result.get("data")
+
+
+USER_ID = """() => {
+    const node = document.querySelector('[data-userid]');
+    const value = (window.M && M.cfg && M.cfg.userId) || (node && node.getAttribute('data-userid'));
+    return value ? String(value) : null;
+}"""
+
+
+def current_user_id(page: Page) -> int:
+    """Id del estudiante con sesión en la página abierta: lo piden los servicios de mensajes."""
+    try:
+        value = page.evaluate(USER_ID)
+    except Exception as error:
+        raise MoodleServiceError("No se pudo leer el usuario de la sesión.") from error
+    identifier = int(value) if isinstance(value, str) and value.isdigit() else 0
+    if identifier < 1:
+        raise MoodleServiceError("La página no indica el usuario de la sesión.")
+    return identifier
+
+
+def course_state(page: Page, config: Config, course_id: str) -> dict:
+    """Secciones y actividades del curso tal como las dibuja su página (core_courseformat_get_state)."""
+    data = service_data(page, config, "core_courseformat_get_state", {"courseid": int(course_id)})
+    try:
+        state = json.loads(data) if isinstance(data, str) else data
+    except ValueError:
+        raise MoodleServiceError("El estado del curso no es JSON.") from None
+    if not isinstance(state, dict) or not isinstance(state.get("cm"), list) or not isinstance(state.get("section"), list):
+        raise MoodleServiceError("El estado del curso llegó incompleto.")
+    return state
+
+
+def course_activities(page: Page, config: Config, course_id: str, module: str) -> list[dict]:
+    """Actividades visibles de un tipo (quiz, forum...) con su sección, en el orden del curso."""
+    state = course_state(page, config, course_id)
+    sections = {str(item.get("id")): " ".join(str(item.get("title") or "").split()) for item in state["section"]}
+    found = []
+    for item in state["cm"]:
+        if item.get("module") != module or not item.get("uservisible") or not item.get("url"):
+            continue
+        url = urljoin(config.base_url + "/", str(item["url"]))
+        if same_origin(url, config.base_url):
+            found.append({"name": " ".join(str(item.get("name") or "").split()), "url": url,
+                          "section": sections.get(str(item.get("sectionid")), "")})
+    return found
 
 
 def action_events(page: Page, config: Config, since: datetime):

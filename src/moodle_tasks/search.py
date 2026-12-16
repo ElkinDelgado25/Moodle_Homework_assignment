@@ -235,7 +235,8 @@ def service_courses(page: Page, config: Config) -> dict[str, str]:
     return courses
 
 
-def index_candidates(page: Page, config: Config, stats: dict, errors: list[str], progress=None) -> list[dict]:
+def visible_courses(page: Page, config: Config, stats: dict, errors: list[str]) -> dict[str, str] | None:
+    """Cursos de Mis cursos (id → nombre completo): el servicio y, si falla, las tarjetas de la página."""
     open_page(page, config.base_url + "/my/courses.php")
     try:
         courses = service_courses(page, config)
@@ -244,8 +245,13 @@ def index_candidates(page: Page, config: Config, stats: dict, errors: list[str],
         stats["courses_source"] = "page"
         stats.setdefault("service_error", str(error)[:200])
         courses = page_courses(page, config, errors)
-        if courses is None:
-            return []
+    return courses
+
+
+def index_candidates(page: Page, config: Config, stats: dict, errors: list[str], progress=None) -> list[dict]:
+    courses = visible_courses(page, config, stats, errors)
+    if courses is None:
+        return []
     stats["courses_found"] = len(courses)
     return course_index_candidates(page, config, courses, stats, errors, progress)
 
