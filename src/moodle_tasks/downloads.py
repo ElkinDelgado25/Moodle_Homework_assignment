@@ -29,6 +29,13 @@ def attachments_directory(title: str) -> Path:
     return documents_directory() / "Moodle" / folder
 
 
+def materials_directory(course: str | None) -> Path:
+    """Material de estudio por materia, aparte de las carpetas de cada tarea."""
+    # attachment_name lee la última parte de una ruta: «ÉTICA / DEONTOLOGÍA» no debe perder la primera mitad.
+    folder = attachment_name(course.replace("/", "-"))[:80].strip(" .") if course else ""
+    return documents_directory() / "Moodle" / "Material de estudio" / (folder or "Sin materia")
+
+
 def attachment_name(url: str) -> str:
     name = unicodedata.normalize("NFC", unquote(urlsplit(url).path.rsplit("/", 1)[-1]))
     # Sin controles bidi ni invisibles (p. ej. "factura\u202efdp.exe") ni separadores de ruta.

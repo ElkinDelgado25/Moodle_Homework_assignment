@@ -40,6 +40,7 @@ class EndToEndTests(unittest.IsolatedAsyncioTestCase):
             *(patch(target, return_value=self.root / "cache") for target in (
                 "moodle_tasks.paths.user_cache_dir", "moodle_tasks.delivery.user_cache_dir")),
             patch("moodle_tasks.paths.default_env_file", return_value=self.env_file),
+            patch("moodle_tasks.downloads.documents_directory", return_value=self.root / "Documentos"),
             patch("moodle_tasks.document.find_soffice", return_value=None),
             patch("moodle_tasks.server.open_file", side_effect=lambda path: self.opened.append(path) or True),
         ]
@@ -112,6 +113,129 @@ class EndToEndTests(unittest.IsolatedAsyncioTestCase):
         for result in (listing, detail, download, build, upload, retry, secret_leak):
             self.assertNotIn(FakeMoodle.PASSWORD, json.dumps(result.structured_content, ensure_ascii=False))
         self.assertFalse(any(path.endswith("/grade") for _, path in self.moodle.requests))
+
+    async def test_study_material_is_listed_by_subject_and_read_with_its_text(self):
+        async with Client(create_server(self.env_file)) as client:
+            courses = await client.call_tool("list_course_materials")
+            self.assertFalse(courses.is_error, courses)
+            self.assertEqual([item["name"] for item in courses.structured_content["courses"]],
+                             ["DESARROLLO MÓVIL", "ESTRUCTURA DE DATOS"])
+            self.assertEqual(courses.structured_content["materials"], [])
+
+            listing = await client.call_tool("list_course_materials", {"course": "desarrollo movil"})
+            self.assertFalse(listing.is_error, listing)
+            data = listing.structured_content
+            self.assertEqual((data["course_id"], data["course"]), (7, "DESARROLLO MÓVIL"))
+            self.assertEqual([(item["name"], item["kind"], item["section"]) for item in data["materials"]],
+                             [("Arreglos", "resource", "Unidad 1"), ("Apuntes de listas", "resource", "Unidad 1"),
+                              ("Lecturas", "folder", "Unidad 2"), ("Requisitos", "url", "Unidad 2")])
+            _, notes, folder, link = (item["url"] for item in data["materials"])
+
+            # «Resume la última clase de Desarrollo Móvil»: una llamada elige el material más reciente y lo lee.
+            latest = await client.call_tool("read_course_material", {"course": "desarrollo movil"})
+            self.assertFalse(latest.is_error, latest)
+            last = latest.structured_content
+            self.assertEqual((last["course"], last["latest_basis"]), ("DESARROLLO MÓVIL", "date"))
+            self.assertEqual([item["name"] for item in last["materials"]], ["Apuntes de listas"])
+            self.assertEqual(last["materials"][0]["content"], FakeMoodle.NOTES)
+            self.assertTrue(last["materials"][0]["uploaded_at"].startswith("2026-12-09"))
+            again = await client.call_tool("read_course_material", {"course": "desarrollo movil"})
+            self.assertEqual(again.structured_content["materials"][0]["name"], "Apuntes de listas")
+            # El índice y las fechas de la materia se reutilizan durante la sesión: Moodle es lento.
+            self.assertEqual(sum(path.startswith("/course/resources.php") for _, path in self.moodle.requests), 1)
+            self.assertEqual(sum(method == "HEAD" for method, _ in self.moodle.requests), 4)
+            both = await client.call_tool("read_course_material", {"course": "desarrollo movil", "url": notes})
+            self.assertEqual(both.structured_content["error_code"], "invalid_arguments")
+
+            with patch("moodle_tasks.materials.MAX_MATERIAL_CHARS", 40):
+                first = await client.call_tool("read_course_material", {"url": notes})
+                self.assertFalse(first.is_error, first)
+                part = first.structured_content
+                self.assertEqual(part["content"], FakeMoodle.NOTES[:40])
+                self.assertEqual((part["truncated"], part["next_offset"]), (True, 40))
+                saved = Path(part["files"][0]["path"])
+                self.assertEqual(saved.parent.name, "DESARROLLO MÓVIL")
+                rest = await client.call_tool("read_course_material", {"url": notes, "offset": part["next_offset"]})
+                self.assertEqual(rest.structured_content["content"], FakeMoodle.NOTES[40:80])
+
+            lecturas = await client.call_tool("read_course_material", {"url": folder})
+            self.assertFalse(lecturas.is_error, lecturas)
+            files = {item["name"]: item for item in lecturas.structured_content["files"]}
+            self.assertEqual(sorted(files), ["apuntes.txt", "guia.pdf"])
+            self.assertEqual(files["apuntes.txt"]["text"], FakeMoodle.NOTES)
+            self.assertIn("text_error", files["guia.pdf"])
+
+            web = await client.call_tool("read_course_material", {"url": link})
+            self.assertFalse(web.is_error, web)
+            self.assertIn("repositorio público en GitHub", web.structured_content["content"])
+
+            assignment = await client.call_tool("read_course_material", {
+                "url": f"{self.moodle.base_url}/mod/assign/view.php?id=11"})
+            self.assertEqual(assignment.structured_content["error_code"], "invalid_arguments")
+
+        for result in (courses, listing, first, lecturas, web):
+            self.assertNotIn(FakeMoodle.PASSWORD, json.dumps(result.structured_content, ensure_ascii=False))
+
+    async def test_course_life_grades_agenda_forums_quizzes_group_and_messages(self):
+        async with Client(create_server(self.env_file)) as client:
+            async def call(tool: str, arguments: dict | None = None) -> dict:
+                result = await client.call_tool(tool, arguments or {})
+                self.assertFalse(result.is_error, result)
+                self.assertNotIn(FakeMoodle.PASSWORD, json.dumps(result.structured_content, ensure_ascii=False))
+                return result.structured_content
+
+            overview = await call("get_grades")
+            self.assertEqual(overview["courses"], [
+                {"course_id": 7, "course": "DESARROLLO MÓVIL", "grade": "8,50"},
+                {"course_id": 8, "course": "ESTRUCTURA DE DATOS", "grade": None}])
+            detail = await call("get_grades", {"course": "desarrollo movil"})
+            self.assertEqual([(item["name"], item["category"], item["grade"]) for item in detail["items"]],
+                             [("Práctica 3: App con Compose", "P1", "8,50")])
+            self.assertEqual((detail["progress"]["total"], detail["progress"]["submitted"]), (1, 0))
+            self.assertEqual(detail["progress"]["pending"][0]["assignment_id"], FakeMoodle.ASSIGNMENT_ID)
+
+            agenda = await call("list_calendar_events")
+            self.assertEqual([(event["name"], event["course"]) for event in agenda["events"]],
+                             [("Práctica 3: App con Compose vence", "DESARROLLO MÓVIL")])
+
+            news = await call("read_forum", {"course": "desarrollo movil"})
+            course = news["courses"][0]
+            self.assertEqual([item["title"] for item in course["announcements"]], ["Cambio de horario"])
+            self.assertIn("miércoles pasa a las 10:00", course["latest"][0]["posts"][0]["content"])
+            discussion = course["announcements"][0]["url"]
+
+            preview = await call("reply_to_forum", {"url": discussion, "message": "Gracias, profe <3"})
+            self.assertEqual(preview["status"], "preview")
+            self.assertEqual(self.moodle.forum_replies, [])
+            posted = await call("reply_to_forum", {"url": discussion, "message": "Gracias, profe <3", "confirmed": True})
+            self.assertEqual((posted["status"], posted["post_id"]), ("posted", 502))
+            self.assertEqual(self.moodle.forum_replies, [
+                {"postid": 501, "subject": "Re: Cambio de horario", "message": "<p>Gracias, profe &lt;3</p>",
+                 "messageformat": 1}])
+            repeated = await call("reply_to_forum", {"url": discussion, "message": "Gracias, profe <3", "confirmed": True})
+            self.assertEqual(repeated["status"], "already_posted")
+            self.assertEqual(len(self.moodle.forum_replies), 1)
+
+            quizzes = await call("list_quizzes", {"course": "desarrollo movil"})
+            quiz = quizzes["quizzes"][0]
+            self.assertEqual((quiz["name"], quiz["section"]), ("Evaluación de la Unidad 1", "Unidad 1"))
+            self.assertIn("Intentos permitidos: 1", quiz["info"])
+            self.assertEqual(quiz["attempts"], [{"Intento": "1", "Estado": "Finalizado", "Calificación / 10,00": "8,00"}])
+            self.assertFalse(any("/mod/quiz/attempt.php" in path or "startattempt" in path for _, path in self.moodle.requests))
+
+            group = await call("get_my_group", {"course": "desarrollo movil"})
+            self.assertEqual((group["groups"], group["members"], group["teachers"]),
+                             (["Grupo 8"], ["Carlos Mendoza", "Luisa Vera"], ["Ana Pérez"]))
+
+            inbox = await call("list_notifications")
+            self.assertEqual(inbox["notifications"][0]["text"], "Nota: 9")
+            self.assertEqual((inbox["conversations"][0]["with"], inbox["conversations"][0]["last_message"]),
+                             ("Ana Pérez", "Revisen el foro"))
+
+            unit = await call("read_course_material", {"course": "desarrollo movil", "section": "unidad 1"})
+            self.assertEqual((unit["latest_basis"], [item["name"] for item in unit["materials"]]),
+                             ("section", ["Arreglos", "Apuntes de listas"]))
+            self.assertEqual(unit["materials"][1]["content"], FakeMoodle.NOTES)
 
     async def test_one_chromium_serves_the_whole_conversation_and_closes_with_the_client(self):
         with patch("moodle_tasks.session.sync_playwright", wraps=session.sync_playwright) as playwright:

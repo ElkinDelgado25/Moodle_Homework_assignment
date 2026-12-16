@@ -71,9 +71,10 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(check.call_args.args[2], 9)
 
     async def test_server_instructions_are_short_and_keep_the_key_rules(self):
-        self.assertLess(len(INSTRUCTIONS), 2500)
+        self.assertLess(len(INSTRUCTIONS), 2900)  # Incluye material de estudio y la regla de foros y cuestionarios.
         for phrase in ("solo muestra una URL", "No explores archivos locales", "build_delivery_document",
-                       "response_markdown", "Nunca se envía para calificar", "error del servidor"):
+                       "response_markdown", "Nunca se envía para calificar", "error del servidor",
+                       "list_course_materials", "última clase", "confirmed=true", "Nunca respondas cuestionarios"):
             self.assertIn(phrase, INSTRUCTIONS)
 
     async def test_assignment_reference_rules(self):
@@ -161,15 +162,19 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                 names = {tool.name for tool in tools.tools}
                 self.assertEqual(names, {"configuration_status", "check_moodle_connection", "list_assignments",
                                          "get_assignment", "check_assignment_upload_availability", "list_overdue_upload_availability", "download_assignment_attachments", "upload_assignment_files",
-                                         "get_document_template", "build_delivery_document", "finish_delivery"})
-                writers = ("download_assignment_attachments", "upload_assignment_files", "build_delivery_document", "finish_delivery")
+                                         "get_document_template", "build_delivery_document", "finish_delivery",
+                                         "list_course_materials", "read_course_material", "get_grades",
+                                         "list_calendar_events", "read_forum", "reply_to_forum", "list_quizzes",
+                                         "get_my_group", "list_notifications"})
+                writers = ("download_assignment_attachments", "read_course_material", "upload_assignment_files", "build_delivery_document",
+                           "finish_delivery", "reply_to_forum")
                 self.assertTrue(all(tool.annotations.read_only_hint for tool in tools.tools if tool.name not in writers))
                 upload = next(tool for tool in tools.tools if tool.name == "upload_assignment_files")
                 self.assertTrue(upload.annotations.destructive_hint)
                 for tool in tools.tools:
                     self.assertLess(len(tool.description or ""), 700, tool.name)
                 total = sum(len(json.dumps(tool.model_dump(by_alias=True, exclude_none=True), ensure_ascii=False)) for tool in tools.tools)
-                self.assertLess(total, 19000)  # Incluye las consultas de disponibilidad.
+                self.assertLess(total, 28_000)  # Incluye material de estudio, notas, foros, agenda y mensajes.
                 result = await client.call_tool("configuration_status")
                 self.assertEqual(result.structured_content, {"configured": True, "missing_variables": []})
                 self.assertNotIn("private-test-password", str(result))

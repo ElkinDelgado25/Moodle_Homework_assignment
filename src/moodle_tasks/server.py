@@ -25,7 +25,7 @@ from .delivery import copy_pair, open_file, prepare_workspace
 from .delivery import finish_delivery as copy_and_open_delivery
 from .document_model import COVER_FIELDS, CoverFields, DeliveryDocument
 from .downloads import attachments_directory, download_attachment
-from .downloads import documents_directory
+from .downloads import documents_directory, materials_directory
 from .errors import SERVER_ERROR_MESSAGE, MoodleAuthenticationError, MoodleHTTPError, redact_credentials
 from .extract import MAX_FILE_CHARS, extract_text
 from .linked_content import read_linked_resources
@@ -35,8 +35,18 @@ from .core import NO_DESCRIPTION, Assignment, is_pending
 from .config import ENV_FILE, config_values, load_config
 from .listing import course_name, deadline_display, pending_table
 from .main import collect_assignments
+from .materials import (MAX_MATERIAL_CHARS, course_materials, latest_class, latest_class_candidates, match_courses,
+                        material_dates, read_material, section_materials)
+from .moodle_api import MoodleServiceError, course_activities, current_user_id, enrolled_courses, sesskey
+from .forums import forum_discussions, is_announcements, read_discussion, reply_to_discussion
+from .grades import course_assignment_progress, course_grade_items, grades_overview
+from .notifications import inbox, upcoming_events
+from .people import my_group
+from .quizzes import course_quizzes
+from .auth import open_authenticated_page
 from .paths import UnsafePathError, protect_credentials, resolve_destination_directory
 from .profile import load_profile, remember_teacher, subject_key
+from .search import visible_courses
 from .session import BrowserThread, ensure_login, moodle_page
 from .storage import user_config_dir
 from .uploads import upload_files, validate_upload
@@ -70,7 +80,11 @@ INSTRUCTIONS = (
     "assignment_id. replace_existing=true solo si pide reemplazar. Nunca se envía para calificar: comunica submission.note.\n"
     f"5) Los fallos traen error_code. Ante moodle_server_error responde: '{SERVER_ERROR_MESSAGE}' y no reintentes en "
     "esa respuesta.\n"
-    "6) No uses curl ni busques cookies o credenciales: las herramientas ya inician sesión."
+    "6) No uses curl ni busques cookies o credenciales: las herramientas ya inician sesión.\n"
+    "7) «Resume la última clase de X»: read_course_material(course=X); resume materials[].content y menciona "
+    "note. Otro material: list_course_materials(course) y read_course_material(url).\n"
+    "8) reply_to_forum solo si lo piden: primero sin confirmed, muestra el texto y publica con confirmed=true si lo "
+    "aprueba. Nunca respondas cuestionarios."
 )
 
 DOCUMENT_CONTENT_POLICY = (
@@ -84,6 +98,10 @@ DOCUMENT_CONTENT_POLICY = (
 )
 
 MAX_ATTACHMENT_TEXT = 40_000   # total por llamada de descarga
+MATERIAL_CACHE_SECONDS = 600   # materias, índice de material y fechas de archivos en memoria
+MAX_SECTION_MATERIALS = 12     # materiales de una unidad leídos en una llamada
+ANNOUNCEMENTS_PER_COURSE = 5
+ANNOUNCEMENTS_READ = 3         # avisos de una materia que se abren con su texto
 MAX_DRAFTS = 8
 
 
@@ -254,6 +272,21 @@ OUTPUT_SCHEMAS: dict[str, dict[str, Any]] = {
         assignment_id=_I, destination_directory=_S, downloaded_count=_I, incomplete=_B,
         files=_array(name=_S, path=_S, reused=_B, text=_S, text_truncated=_B, text_error=_S),
         errors=_array(url=_S, error=_S)),
+    "list_course_materials": _object(
+        course_id=_I, course=_S, message=_S, courses=_array(course_id=_I, name=_S),
+        materials=_array(name=_S, kind=_S, section=_S, url=_S)),
+    "read_course_material": _object(
+        url=_S, kind=_S, content=_S, next_offset=_I, text_error=_S, error=_S, incomplete=_B,
+        files=_array(name=_S, path=_S, text=_S, text_error=_S), errors=_OBJECTS, course=_S, latest_basis=_S,
+        note=_S, materials=_OBJECTS),
+    "get_grades": _object(course=_S, courses=_OBJECTS, items=_OBJECTS, progress={"type": "object"}, note=_S),
+    "list_calendar_events": _object(checked_at=_S, events=_OBJECTS),
+    "read_forum": _object(courses=_OBJECTS, discussions=_OBJECTS, posts=_OBJECTS, can_reply=_B, incomplete=_B),
+    "reply_to_forum": _object(status={"enum": ["preview", "posted", "already_posted", "closed"]}, message=_S,
+                              post_id=_I, note=_S),
+    "list_quizzes": _object(course=_S, quizzes=_OBJECTS, note=_S),
+    "get_my_group": _object(course=_S, groups=_STRINGS, members=_STRINGS, teachers=_STRINGS, note=_S),
+    "list_notifications": _object(notifications=_OBJECTS, unread_notifications=_I, conversations=_OBJECTS),
     "get_document_template": _object(template_path=_S, fields=_STRINGS, local_defaults={"type": "object"},
                                      content_policy=_S),
     "build_delivery_document": _object(
@@ -384,6 +417,10 @@ class MoodleTools:
         self.moodle_lock = asyncio.Lock()
         # Memoria del proceso: materia de las tareas vistas y documentos ya validados, para no pedirlos de nuevo.
         self.known_tasks: dict[int, dict[str, str]] = {}
+        # Material listado en esta sesión: su nombre y su materia nombran la carpeta donde se guarda.
+        self.known_materials: dict[str, dict[str, str]] = {}
+        self.courses_cache: tuple[float, dict[str, str]] | None = None
+        self.material_cache: dict[str, tuple[float, bool, list[dict]]] = {}
         self.drafts: OrderedDict[str, DeliveryDocument] = OrderedDict()
         # Hilo de Moodle con su Chromium: el navegador y la sesión siguen abiertos entre herramientas.
         self.browser = BrowserThread()
@@ -611,6 +648,297 @@ class MoodleTools:
                 "attachment_count": len(urls), "downloaded_count": len(files), "files": files,
                 "incomplete": bool(errors), "errors": errors}
 
+    # ------------------------------------------------------------- material de estudio
+
+    def course_choice(self, page, settings, course: str | None) -> tuple[str, str] | dict[str, Any]:
+        """(course_id, nombre) de la materia pedida, o la lista de materias para elegir si no queda clara."""
+        errors: list[str] = []
+        courses = self.current_courses(page, settings)
+        matches = match_courses(courses, course) if course else []
+        if not matches:
+            # Una materia pasada u oculta no está entre las actuales: se busca con el filtro de Mis cursos.
+            courses = {**(visible_courses(page, settings, {}, errors) or {}), **courses}
+            matches = match_courses(courses, course) if course else []
+        if course and not matches and course.strip().isdigit():
+            # Un curso que no está en Mis cursos (p. ej. oculto en esa vista) se intenta igual por su id.
+            matches = [(course.strip(), f"Curso {course.strip()}")]
+        if len(matches) == 1:
+            return matches[0]
+        candidates = matches or [(course_id, course_name(name)) for course_id, name in courses.items()]
+        message = ("Indica course con el nombre o el id de una de estas materias." if not course else
+                   "Varias materias coinciden; repite con el course_id de la correcta." if matches else
+                   "Ninguna materia coincide con ese nombre; elige una de estas.")
+        return {"message": message, "errors": [self.safe_error(error) for error in errors],
+                "courses": [{"course_id": int(course_id), "name": name} for course_id, name in candidates],
+                "materials": []}
+
+    def current_courses(self, page, settings) -> dict[str, str]:
+        """Materias en curso (id → nombre) del servicio de Moodle, guardadas unos minutos en memoria.
+
+        Una página liviana del perfil basta para la sesión y su clave: el Área personal tarda mucho más.
+        """
+        cached = self.courses_cache
+        if cached and time.monotonic() - cached[0] < MATERIAL_CACHE_SECONDS:
+            return dict(cached[1])
+        open_authenticated_page(page, f"{settings.base_url}/user/preferences.php", settings)
+        try:
+            courses = {str(item["id"]): " ".join(str(item.get("fullname") or "").split())
+                       for item in enrolled_courses(page, settings, "inprogress") if parse_id(item.get("id"))}
+        except MoodleServiceError:
+            return {}
+        self.courses_cache = (time.monotonic(), courses)
+        return dict(courses)
+
+    def course_index(self, page, settings, course_id: str, with_dates: bool) -> list[dict]:
+        """Material de la materia (y, si se pide, la fecha de cada archivo), guardado unos minutos en memoria:
+        Moodle atiende una petición a la vez por sesión y cada fecha cuesta casi un segundo."""
+        cached = self.material_cache.get(course_id)
+        fresh = cached is not None and time.monotonic() - cached[0] < MATERIAL_CACHE_SECONDS
+        materials = [dict(item) for item in cached[2]] if fresh else course_materials(page, settings, course_id)
+        dated = fresh and cached[1]
+        if with_dates and not dated:
+            readable = latest_class_candidates(materials)
+            files = [item for item in readable if item["kind"] == "resource"]
+            self.service_page(page, settings)
+            for item, uploaded_at in zip(files, material_dates(page, files), strict=True):
+                if uploaded_at:
+                    item["uploaded_at"] = uploaded_at
+            dated = True
+        if not fresh or dated != cached[1]:
+            self.material_cache[course_id] = (time.monotonic(), dated, [dict(item) for item in materials])
+        return materials
+
+    def remember_materials(self, materials: list[dict], course: str) -> None:
+        for item in materials:
+            self.known_materials[item["url"]] = {"title": item["name"], "course": course}
+        while len(self.known_materials) > 2000:
+            self.known_materials.pop(next(iter(self.known_materials)))
+
+    def clean_read(self, result: dict[str, Any]) -> dict[str, Any]:
+        """Errores de lectura sin credenciales, como en el resto de herramientas."""
+        for key in ("error", "text_error"):
+            if key in result:
+                result[key] = self.safe_error(result[key])
+        result["errors"] = [{**item, "error": self.safe_error(item["error"])} for item in result.get("errors", [])]
+        return result
+
+    def list_materials(self, course: str | None) -> dict[str, Any]:
+        settings = self.config()
+        with moodle_page(settings) as (_, page):
+            choice = self.course_choice(page, settings, course)
+            if isinstance(choice, dict):
+                return choice
+            course_id, name = choice
+            materials = self.course_index(page, settings, course_id, with_dates=False)
+        self.remember_materials(materials, name)
+        return {"course_id": int(course_id), "course": name, "material_count": len(materials), "materials": materials,
+                "next_step": "Lee cada material que necesites con read_course_material(url).",
+                "coverage": ("Material de /course/resources.php: archivos, carpetas, páginas, libros y enlaces. "
+                             "Los enlaces escritos dentro de etiquetas o secciones no aparecen.")}
+
+    def read_course_material(self, url: str | None, course: str | None, section: str | None, offset: int,
+                             progress) -> dict[str, Any]:
+        if bool(url) == bool(course):
+            raise ValueError("Indica url (un material) o course (su última clase o una unidad), no ambos.")
+        if section and not course:
+            raise ValueError("section va con course: la unidad de esa materia.")
+        if course is not None and offset:
+            raise ValueError("offset solo sirve con url: continúa cada material con su url y su next_offset.")
+        if course is not None:
+            return self.read_course_selection(course, section, progress)
+        settings = self.config()
+        known = self.known_materials.get(url.split("#", 1)[0]) or {}
+        directory = resolve_destination_directory(str(materials_directory(known.get("course"))))
+        with moodle_page(settings) as (browser, page):
+            result = read_material(browser, page, settings, url, directory, offset, progress)
+        if known.get("title"):
+            result["title"] = known["title"]
+        if known.get("course"):
+            result["course"] = known["course"]
+        return self.clean_read(result)
+
+    def read_course_selection(self, course: str, section: str | None, progress) -> dict[str, Any]:
+        """La última clase de una materia («resume la última clase de X») o una unidad entera («guía de la
+        unidad 2»), elegida y leída en una llamada."""
+        settings = self.config()
+        with moodle_page(settings) as (browser, page):
+            choice = self.course_choice(page, settings, course)
+            if isinstance(choice, dict):
+                return choice
+            course_id, name = choice
+            if progress is not None:
+                progress(0, None, f"Buscando el material de {name}")
+            materials = self.course_index(page, settings, course_id, with_dates=not section)
+            if section:
+                selected, basis = section_materials(materials, section)[:MAX_SECTION_MATERIALS], "section"
+                if not selected:
+                    self.remember_materials(materials, name)
+                    sections = list(dict.fromkeys(item["section"] for item in materials if item["section"]))
+                    return {"course_id": int(course_id), "course": name, "materials": [], "sections": sections,
+                            "message": "Ninguna unidad coincide con section; elige una de sections."}
+            else:
+                selected, basis = latest_class(materials)
+            directory = resolve_destination_directory(str(materials_directory(name)))
+            share = MAX_MATERIAL_CHARS // max(1, len(selected))
+            read = []
+            for index, item in enumerate(selected):
+                if progress is not None and len(selected) > 1:
+                    progress(index, len(selected), f"Leyendo {item['name']}")
+                try:
+                    content = read_material(browser, page, settings, item["url"], directory, max_chars=share)
+                except Exception as error:
+                    content = {"error": describe_error(error, "read_course_material")[1]}
+                read.append(self.clean_read({**item, **content}))
+        self.remember_materials(materials, name)
+        notes = {
+            "date": "Material subido el día más reciente (uploaded_at); es la última clase según Moodle.",
+            "bulk_upload": ("El docente subió varios temas el mismo día: se tomó el último. Dile al estudiante cuál "
+                            "se resumió y ofrece otro de list_course_materials si su última clase fue otra."),
+            "course_order": ("Moodle no distingue las clases por fecha (todo se subió a la vez): se tomó el último "
+                             "material del curso. Dile al estudiante cuál se resumió y ofrece otro de "
+                             "list_course_materials si su última clase fue otra."),
+            "section": ("Todo el material legible de la unidad, en el orden del curso. Para una guía de estudio: "
+                        "conceptos clave por tema, ejemplos del propio material y preguntas de práctica."),
+            "none": "La materia no tiene material publicado en Moodle.",
+        }
+        return {"course_id": int(course_id), "course": name, "latest_basis": basis, "note": notes[basis],
+                "materials": read,
+                "next_step": ("Resume content de cada material indicando su nombre; si uno trae next_offset, sigue "
+                              "con read_course_material(url, offset).")}
+
+    # ------------------------------------------------------------- vida del curso
+
+    def service_page(self, page, settings) -> None:
+        """Los servicios y las fechas salen de una página del propio Moodle con su clave de sesión: con la lista de
+        cursos en memoria la pestaña puede estar vacía, y entonces se abre una liviana."""
+        if page.url.startswith(settings.base_url):
+            try:
+                sesskey(page)
+                return
+            except MoodleServiceError:
+                pass
+        open_authenticated_page(page, f"{settings.base_url}/user/preferences.php", settings)
+
+    def chosen_course(self, page, settings, course: str) -> tuple[str, str] | dict[str, Any]:
+        choice = self.course_choice(page, settings, course)
+        return choice if isinstance(choice, dict) else (choice[0], choice[1])
+
+    def grades(self, course: str | None) -> dict[str, Any]:
+        settings = self.config()
+        with moodle_page(settings) as (_, page):
+            if not course:
+                return {"courses": grades_overview(page, settings),
+                        "note": "Nota total actual de cada materia; grade=null: todavía sin calificaciones.",
+                        "next_step": "Detalle y progreso de una materia: get_grades(course)."}
+            choice = self.chosen_course(page, settings, course)
+            if isinstance(choice, dict):
+                return choice
+            course_id, name = choice
+            items = course_grade_items(page, settings, course_id)
+            progress = course_assignment_progress(page, settings, course_id)
+        return {"course_id": int(course_id), "course": name, "items": items, "progress": progress,
+                "note": ("items: cada actividad con su peso y nota (grade=null: sin calificar). progress: tareas "
+                         "entregadas, calificadas y pendientes según el índice de tareas. Moodle no registra qué "
+                         "material se abrió en estas materias.")}
+
+    def calendar(self, course: str | None) -> dict[str, Any]:
+        settings = self.config()
+        with moodle_page(settings) as (_, page):
+            course_id, name = None, None
+            if course:
+                choice = self.chosen_course(page, settings, course)
+                if isinstance(choice, dict):
+                    return choice
+                course_id, name = choice
+            self.service_page(page, settings)
+            events = upcoming_events(page, settings, course_id)
+        return {"course": name, "checked_at": datetime.now().replace(microsecond=0).isoformat(), "events": events,
+                "coverage": "Próximos eventos del calendario de Moodle, con el horizonte que tenga configurado."}
+
+    def forum(self, course: str | None, url: str | None) -> dict[str, Any]:
+        if course and url:
+            raise ValueError("Indica course (sus avisos y foros) o url (un foro o una discusión), no ambos.")
+        settings = self.config()
+        with moodle_page(settings) as (_, page):
+            if url:
+                path = moodle_path(url, settings.base_url)
+                if path == "/mod/forum/discuss.php":
+                    return read_discussion(page, settings, url)
+                if path == "/mod/forum/view.php":
+                    return forum_discussions(page, settings, url)
+                raise ValueError("url debe ser un foro (/mod/forum/view.php) o una discusión (/mod/forum/discuss.php).")
+            if course:
+                choice = self.chosen_course(page, settings, course)
+                if isinstance(choice, dict):
+                    return choice
+                courses = [choice]
+            else:
+                courses = list(self.current_courses(page, settings).items())
+            self.service_page(page, settings)
+            result, errors = [], []
+            for course_id, raw_name in courses:
+                name = course_name(raw_name) if not course else raw_name
+                try:
+                    # Leer el foro anterior dejó otra página abierta: los servicios necesitan su clave de sesión.
+                    self.service_page(page, settings)
+                    forums = course_activities(page, settings, course_id, "forum")
+                    news = next((item for item in forums if is_announcements(item["name"])), None)
+                    entry: dict[str, Any] = {"course": name, "forums": forums}
+                    if news is None:
+                        entry["note"] = "Esta materia no tiene un foro de avisos."
+                    else:
+                        listed = forum_discussions(page, settings, news["url"])
+                        entry["announcements"] = listed["discussions"][:ANNOUNCEMENTS_PER_COURSE]
+                        if not listed["discussions"]:
+                            entry["note"] = "El docente no ha publicado avisos en esta materia."
+                        if course:
+                            entry["latest"] = [read_discussion(page, settings, item["url"])
+                                               for item in listed["discussions"][:ANNOUNCEMENTS_READ]]
+                    result.append(entry)
+                except Exception as error:
+                    errors.append(f"{name}: {self.safe_error(describe_error(error, 'read_forum')[1])}")
+        return {"courses": result, "errors": errors, "incomplete": bool(errors),
+                "next_step": "Lee una discusión con read_forum(url) y sus mensajes en posts[]."}
+
+    def reply(self, url: str, message: str, confirmed: bool, post_id: int | None) -> dict[str, Any]:
+        settings = self.config()
+        with moodle_page(settings) as (_, page):
+            return reply_to_discussion(page, settings, url, message, confirmed, post_id)
+
+    def quizzes(self, course: str) -> dict[str, Any]:
+        settings = self.config()
+        with moodle_page(settings) as (_, page):
+            choice = self.chosen_course(page, settings, course)
+            if isinstance(choice, dict):
+                return choice
+            course_id, name = choice
+            self.service_page(page, settings)
+            found = course_quizzes(page, settings, course_id)
+        return {"course_id": int(course_id), "course": name, "quizzes": found,
+                "note": ("info resume fechas, intentos permitidos, límite de tiempo y requisitos (p. ej. Safe Exam "
+                         "Browser); attempts, tus intentos y notas. Solo lectura: no se abre ningún intento.")}
+
+    def group(self, course: str) -> dict[str, Any]:
+        settings = self.config()
+        with moodle_page(settings) as (_, page):
+            choice = self.chosen_course(page, settings, course)
+            if isinstance(choice, dict):
+                return choice
+            course_id, name = choice
+            self.service_page(page, settings)
+            found = my_group(page, settings, course_id, current_user_id(page))
+        note = ("Integrantes de tus grupos en esta materia (tú incluido)." if found["groups"] else
+                "No estás en ningún grupo de esta materia; las tareas grupales pueden usar otra agrupación.")
+        if not found["teachers"]:
+            note += " Moodle no muestra a los docentes en la lista de participantes de esta materia."
+        return {"course_id": int(course_id), "course": name, **found, "note": note}
+
+    def notifications(self, limit: int) -> dict[str, Any]:
+        settings = self.config()
+        with moodle_page(settings) as (_, page):
+            self.service_page(page, settings)
+            return inbox(page, settings, current_user_id(page), limit)
+
     # ------------------------------------------------------------- documento
 
     def document_template(self) -> dict[str, Any]:
@@ -790,6 +1118,74 @@ def create_server(env_file: Path = ENV_FILE) -> MCPServer:
         """Descarga los anexos de UNA tarea y sus archivos de retroalimentación con la sesión de Moodle y devuelve su texto (files[].text) para leerlos sin abrirlos. No sobrescribe ni duplica archivos idénticos; informa descargas parciales."""
         return await tools.run("download_assignment_attachments", tools.download_task, assignment_id, url,
                                destination_directory, include_text, reporter(ctx))
+
+    @server.tool(title="Listar material de estudio", annotations=readonly, structured_output=True)
+    async def list_course_materials(
+        course: Annotated[str | None, Field(min_length=1, max_length=200, description="Nombre (o parte) de la materia o su course_id; sin él, lista las materias.")] = None,
+    ) -> Result:
+        """Lista el material que el docente publicó en UNA materia (archivos, carpetas, páginas, libros, enlaces) con sección y url. No descarga."""
+        return await tools.run("list_course_materials", tools.list_materials, course)
+
+    @server.tool(title="Leer material de estudio", annotations=download_annotations, structured_output=True)
+    async def read_course_material(
+        ctx: Context,
+        url: Annotated[str | None, Field(min_length=1, max_length=2048, description="url de un material de list_course_materials.")] = None,
+        course: Annotated[str | None, Field(min_length=1, max_length=200, description="Materia (nombre o course_id): lee su última clase. Alternativa a url.")] = None,
+        section: Annotated[str | None, Field(min_length=1, max_length=200, description="Con course: lee toda esa unidad (p. ej. «unidad 2»), para una guía de estudio.")] = None,
+        offset: Annotated[Annotated[int, Field(strict=True, ge=0, le=10_000_000)], BeforeValidator(_digits), Field(description="next_offset de la llamada anterior para seguir leyendo.")] = 0,
+    ) -> Result:
+        """Lee UN material (url) o la última clase de una materia (course: materials[] con latest_basis y note). Texto en content (carpeta: files[].text); guarda los archivos en ~/Documentos/Moodle/Material de estudio/<materia>. Con next_offset, repite con url y offset."""
+        return await tools.run("read_course_material", tools.read_course_material, url, course, section, offset,
+                               reporter(ctx))
+
+    CourseName = Annotated[str, Field(min_length=1, max_length=200, description="Materia: nombre (o parte) o course_id.")]
+    OptionalCourse = Annotated[str | None, Field(min_length=1, max_length=200, description="Materia: nombre (o parte) o course_id; sin ella, todas.")]
+    reply_annotations = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True)
+
+    @server.tool(title="Notas y progreso", annotations=readonly, structured_output=True)
+    async def get_grades(course: OptionalCourse = None) -> Result:
+        """Notas del estudiante. Sin course: la nota total de cada materia. Con course: cada actividad con peso y nota (items) y el progreso de entregas (progress: entregadas, calificadas, pendientes)."""
+        return await tools.run("get_grades", tools.grades, course)
+
+    @server.tool(title="Agenda de próximos eventos", annotations=readonly, structured_output=True)
+    async def list_calendar_events(course: OptionalCourse = None) -> Result:
+        """Próximos eventos del calendario: tareas, cuestionarios, foros, sesiones de asistencia y eventos del docente, con hora local."""
+        return await tools.run("list_calendar_events", tools.calendar, course)
+
+    @server.tool(title="Leer avisos y foros", annotations=readonly, structured_output=True)
+    async def read_forum(
+        course: OptionalCourse = None,
+        url: Annotated[str | None, Field(min_length=1, max_length=2048, description="Un foro (/mod/forum/view.php) o una discusión (/mod/forum/discuss.php).")] = None,
+    ) -> Result:
+        """Avisos del docente y foros. Sin argumentos: últimos avisos de cada materia. course: sus foros y el texto de los últimos avisos. url: las discusiones de un foro o los mensajes (posts) de una discusión."""
+        return await tools.run("read_forum", tools.forum, course, url)
+
+    @server.tool(title="Responder en un foro", annotations=reply_annotations, structured_output=True)
+    async def reply_to_forum(
+        url: Annotated[str, Field(min_length=1, max_length=2048, description="Discusión (/mod/forum/discuss.php?d=...).")],
+        message: Annotated[str, Field(min_length=1, max_length=10_000, description="Texto exacto que aprobó el estudiante.")],
+        confirmed: Annotated[bool, Field(description="true solo después de que el estudiante apruebe este texto.")] = False,
+        post_id: Annotated[StrictId | None, BeforeValidator(_digits), Field(description="Mensaje al que responde; por defecto, el que abrió la discusión.")] = None,
+    ) -> Result:
+        """Responde en una discusión con el nombre del estudiante, solo si lo pidió. Sin confirmed devuelve status=preview sin publicar; con confirmed=true publica. No repite un texto ya publicado."""
+        return await tools.run("reply_to_forum", tools.reply, url, message, confirmed, post_id)
+
+    @server.tool(title="Cuestionarios", annotations=readonly, structured_output=True)
+    async def list_quizzes(course: CourseName) -> Result:
+        """Cuestionarios de una materia: apertura, cierre, intentos permitidos, límite de tiempo, requisitos y tus intentos con nota. Nunca abre ni responde un intento."""
+        return await tools.run("list_quizzes", tools.quizzes, course)
+
+    @server.tool(title="Mi grupo", annotations=readonly, structured_output=True)
+    async def get_my_group(course: CourseName) -> Result:
+        """Tu grupo en una materia: su nombre, los compañeros que lo integran y los docentes. Sin correos ni datos de contacto."""
+        return await tools.run("get_my_group", tools.group, course)
+
+    @server.tool(title="Notificaciones y mensajes", annotations=readonly, structured_output=True)
+    async def list_notifications(
+        limit: Annotated[Annotated[int, Field(strict=True, ge=1, le=50)], BeforeValidator(_digits), Field(description="Máximo de notificaciones y conversaciones.")] = 10,
+    ) -> Result:
+        """Notificaciones de Moodle (calificaciones, avisos, entregas) y conversaciones con su último mensaje y no leídos."""
+        return await tools.run("list_notifications", tools.notifications, limit)
 
     @server.tool(title="Portada y formato del entregable", annotations=local_readonly, structured_output=True)
     async def get_document_template() -> Result:
