@@ -12,6 +12,8 @@ Los cambios importantes de cada versión de Moodle MCP. El formato sigue [Keep a
 - El catálogo MCP que el agente lee en cada conversación pasa de ~30.100 a ~27.800 caracteres: los esquemas ya no publican los límites de tamaño (el servidor los sigue validando) y las instrucciones no repiten lo que dicen los parámetros.
 - El texto extraído de un anexo o material se guarda en memoria: leerlo por tramos ya no vuelve a abrir el PDF entero (un PDF de 150 páginas en tres tramos pasa de 2,25 s a 0,78 s).
 - `server.py` se divide por tema: `server_base`, `server_assignments`, `server_materials`, `server_course` y `server_documents`.
+- La terminal usa un solo tema: texto gris claro, bordes discretos, un acento azul y el logo en degradado de grises. Verde y rojo quedan para «Conectado» y «Con problemas», y los avisos ya no salen en amarillo. `scripts/preview_theme.py` muestra el tema con cada acento propuesto.
+- El encabezado y los banners del README siguen la misma paleta, y el README recupera las tildes que faltaban.
 
 ### Mantenimiento
 
@@ -19,6 +21,7 @@ Los cambios importantes de cada versión de Moodle MCP. El formato sigue [Keep a
 - La suite de pruebas también se ejecuta en Windows y macOS, no solo la instalación.
 - Ruff ordena los imports (regla `I`).
 - Los títulos de Dependabot ya no repiten «(deps)».
+- Informe de la [auditoría del 16 de diciembre de 2026](docs/informes/2026-12-16-auditoria.md).
 
 ## [0.6.0] - 2026-12-16
 
