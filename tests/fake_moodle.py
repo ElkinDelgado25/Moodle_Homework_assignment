@@ -269,12 +269,23 @@ class FakeMoodle:
                               '<tr data-region="discussion-list-item"><td><a href="/mod/forum/discuss.php?d=900">Cambio de horario</a></td>'
                               '<td>Ana Pérez</td><td>14 dic 2026</td></tr></tbody></table></main>')
         if path == "/mod/forum/discuss.php" and query.get("d") == ["900"]:
+            # Como en Moodle 4, el autor de cada mensaje enlaza a su perfil. Luisa (id 6) es una compañera; Carlos
+            # (id 5) es el estudiante con sesión.
             replies = "".join(f'<article data-content="forum-post" data-post-id="{502 + index}"><header>Re: Cambio de horario de '
-                              f'Carlos Mendoza</header><div class="post-content-container">{reply["message"]}</div></article>'
+                              f'<a href="/user/view.php?id=5&course=7">Carlos Mendoza</a></header>'
+                              f'<div class="post-content-container">{reply["message"]}</div></article>'
                               for index, reply in enumerate(self.forum_replies))
             return self.shell('<main id="region-main"><h3>Cambio de horario</h3>'
-                              '<article data-content="forum-post" data-post-id="501"><header>Cambio de horario de Ana Pérez</header>'
+                              '<article data-content="forum-post" data-post-id="501"><header>Cambio de horario de '
+                              '<a href="/user/view.php?id=9&course=7">Ana Pérez</a></header>'
                               '<div class="post-content-container"><p>La clase del miércoles pasa a las 10:00.</p></div></article>'
+                              '<article data-content="forum-post" data-post-id="490"><header>Re: Cambio de horario de '
+                              '<a href="/user/view.php?id=6&course=7">Luisa Vera</a></header>'
+                              '<div class="post-content-container"><p>Gracias, profe &lt;3</p></div></article>'
+                              '<article data-content="forum-post" data-post-id="491"><header>Re: Cambio de horario de '
+                              '<a href="/user/view.php?id=6&course=7">Luisa Vera</a></header>'
+                              '<div class="post-content-container"><p>¿Alguien sabe por qué en el foro de la unidad 1 '
+                              'ya no puede responder nadie?</p></div></article>'
                               f'{replies}</main>')
         if path == "/mod/quiz/view.php" and query.get("id") == ["41"]:
             return self.shell('<main id="region-main"><h2>Evaluación de la Unidad 1</h2><p>Intentos permitidos: 1</p>'

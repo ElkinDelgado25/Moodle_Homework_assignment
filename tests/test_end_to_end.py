@@ -204,17 +204,38 @@ class EndToEndTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("miércoles pasa a las 10:00", course["latest"][0]["posts"][0]["content"])
             discussion = course["announcements"][0]["url"]
 
+            thread = await call("read_forum", {"url": discussion})
+            # Una compañera escribió «ya no puede responder» en su mensaje: eso no cierra el foro.
+            self.assertTrue(thread["can_reply"])
+            self.assertEqual([(post["post_id"], post["mine"]) for post in thread["posts"]],
+                             [(501, False), (490, False), (491, False)])
+
+            # Una compañera ya escribió el mismo texto: el del estudiante se publica igual, tras la vista previa.
             preview = await call("reply_to_forum", {"url": discussion, "message": "Gracias, profe <3"})
             self.assertEqual(preview["status"], "preview")
+            self.assertRegex(preview["confirmation_token"], r"^[0-9a-f]{32}$")
             self.assertEqual(self.moodle.forum_replies, [])
-            posted = await call("reply_to_forum", {"url": discussion, "message": "Gracias, profe <3", "confirmed": True})
+            for arguments in ({"message": "Gracias, profe <3", "confirmed": True},
+                              {"message": "Gracias, profe <3", "confirmed": True, "confirmation_token": "0" * 32},
+                              {"message": "Gracias a todos", "confirmed": True,
+                               "confirmation_token": preview["confirmation_token"]},
+                              {"message": "Gracias, profe <3", "confirmed": True, "post_id": 490,
+                               "confirmation_token": preview["confirmation_token"]}):
+                refused = await client.call_tool("reply_to_forum", {"url": discussion, **arguments})
+                self.assertEqual(refused.structured_content["error_code"], "invalid_arguments", arguments)
+                self.assertIn("confirmation_token", refused.structured_content["message"])
+            self.assertEqual(self.moodle.forum_replies, [])
+            posted = await call("reply_to_forum", {"url": discussion, "message": "Gracias, profe <3", "confirmed": True,
+                                                   "confirmation_token": preview["confirmation_token"]})
             self.assertEqual((posted["status"], posted["post_id"]), ("posted", 502))
             self.assertEqual(self.moodle.forum_replies, [
                 {"postid": 501, "subject": "Re: Cambio de horario", "message": "<p>Gracias, profe &lt;3</p>",
                  "messageformat": 1}])
-            repeated = await call("reply_to_forum", {"url": discussion, "message": "Gracias, profe <3", "confirmed": True})
+            repeated = await call("reply_to_forum", {"url": discussion, "message": "Gracias, profe <3", "confirmed": True,
+                                                     "confirmation_token": preview["confirmation_token"]})
             self.assertEqual(repeated["status"], "already_posted")
             self.assertEqual(len(self.moodle.forum_replies), 1)
+            self.assertTrue((await call("read_forum", {"url": discussion}))["posts"][-1]["mine"])
 
             quizzes = await call("list_quizzes", {"course": "desarrollo movil"})
             quiz = quizzes["quizzes"][0]

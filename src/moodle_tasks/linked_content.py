@@ -141,6 +141,14 @@ def assignment_links(page: Page, content: str, attachments: list[dict]) -> list[
 
 
 def validate_public_url(url: str) -> None:
+    """Rechaza URL que no sean web públicas: esquema, credenciales, puerto y que el nombre resuelva solo a
+    direcciones globales.
+
+    Riesgo conocido (DNS rebinding): la dirección se comprueba aquí y route.fetch de Playwright vuelve a resolver el
+    nombre por su cuenta. Un DNS malicioso con TTL corto podría responder con una IP pública a esta consulta y con
+    una privada a la siguiente. El alcance es bajo: el contexto no tiene cookies ni JavaScript, solo se sigue una
+    petición GET por enlace y únicamente se lee el texto de una página HTML o de texto plano.
+    """
     parsed = urlsplit(url)
     if (parsed.scheme not in ("http", "https") or not parsed.hostname
             or parsed.username or parsed.password or parsed.port not in (None, 80, 443)):

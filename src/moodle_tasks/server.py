@@ -83,8 +83,8 @@ INSTRUCTIONS = (
     "6) No uses curl ni busques cookies o credenciales: las herramientas ya inician sesión.\n"
     "7) «Resume la última clase de X»: read_course_material(course=X); resume materials[].content y menciona "
     "note. Otro material: list_course_materials(course) y read_course_material(url).\n"
-    "8) reply_to_forum solo si lo piden: primero sin confirmed, muestra el texto y publica con confirmed=true si lo "
-    "aprueba. Nunca respondas cuestionarios."
+    "8) reply_to_forum solo si lo piden: primero sin confirmed, muestra el texto y, si lo aprueba, publica con "
+    "confirmed=true y el confirmation_token de esa vista previa. Nunca respondas cuestionarios."
 )
 
 DOCUMENT_CONTENT_POLICY = (
@@ -283,7 +283,7 @@ OUTPUT_SCHEMAS: dict[str, dict[str, Any]] = {
     "list_calendar_events": _object(checked_at=_S, events=_OBJECTS),
     "read_forum": _object(courses=_OBJECTS, discussions=_OBJECTS, posts=_OBJECTS, can_reply=_B, incomplete=_B),
     "reply_to_forum": _object(status={"enum": ["preview", "posted", "already_posted", "closed"]}, message=_S,
-                              post_id=_I, note=_S),
+                              confirmation_token=_S, post_id=_I, note=_S),
     "list_quizzes": _object(course=_S, quizzes=_OBJECTS, note=_S),
     "get_my_group": _object(course=_S, groups=_STRINGS, members=_STRINGS, teachers=_STRINGS, note=_S),
     "list_notifications": _object(notifications=_OBJECTS, unread_notifications=_I, conversations=_OBJECTS),
@@ -900,10 +900,11 @@ class MoodleTools:
         return {"courses": result, "errors": errors, "incomplete": bool(errors),
                 "next_step": "Lee una discusión con read_forum(url) y sus mensajes en posts[]."}
 
-    def reply(self, url: str, message: str, confirmed: bool, post_id: int | None) -> dict[str, Any]:
+    def reply(self, url: str, message: str, confirmed: bool, post_id: int | None,
+              confirmation_token: str | None) -> dict[str, Any]:
         settings = self.config()
         with moodle_page(settings) as (_, page):
-            return reply_to_discussion(page, settings, url, message, confirmed, post_id)
+            return reply_to_discussion(page, settings, url, message, confirmed, post_id, confirmation_token)
 
     def quizzes(self, course: str) -> dict[str, Any]:
         settings = self.config()
@@ -1166,9 +1167,10 @@ def create_server(env_file: Path = ENV_FILE) -> MCPServer:
         message: Annotated[str, Field(min_length=1, max_length=10_000, description="Texto exacto que aprobó el estudiante.")],
         confirmed: Annotated[bool, Field(description="true solo después de que el estudiante apruebe este texto.")] = False,
         post_id: Annotated[StrictId | None, BeforeValidator(_digits), Field(description="Mensaje al que responde; por defecto, el que abrió la discusión.")] = None,
+        confirmation_token: Annotated[str | None, Field(min_length=1, max_length=64, description="El de la vista previa de este mismo texto; obligatorio con confirmed=true.")] = None,
     ) -> Result:
-        """Responde en una discusión con el nombre del estudiante, solo si lo pidió. Sin confirmed devuelve status=preview sin publicar; con confirmed=true publica. No repite un texto ya publicado."""
-        return await tools.run("reply_to_forum", tools.reply, url, message, confirmed, post_id)
+        """Responde en una discusión con el nombre del estudiante, solo si lo pidió. Sin confirmed devuelve status=preview y un confirmation_token sin publicar; con confirmed=true y ese token publica exactamente ese texto. No repite un texto que el estudiante ya publicó."""
+        return await tools.run("reply_to_forum", tools.reply, url, message, confirmed, post_id, confirmation_token)
 
     @server.tool(title="Cuestionarios", annotations=readonly, structured_output=True)
     async def list_quizzes(course: CourseName) -> Result:
