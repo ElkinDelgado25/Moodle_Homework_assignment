@@ -5,6 +5,7 @@ from datetime import datetime
 import json
 import tempfile
 import unittest
+import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -417,6 +418,20 @@ class AttachmentTextTests(unittest.TestCase):
             broken = Path(directory) / "roto.pdf"
             broken.write_bytes(b"no es un pdf")
             self.assertIn("text_error", extract_text(broken))
+
+    def test_a_docx_that_inflates_past_the_limit_is_not_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bomb = Path(directory) / "bomba.docx"
+            # Unos KB comprimidos que se declaran como 3 MB al descomprimir: con el límite en 1 MB no se abre.
+            with zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("word/document.xml", b"<w:t>a</w:t>" * 300_000)
+            self.assertLess(bomb.stat().st_size, 64 * 1024)
+            with (patch("moodle_tasks.extract.MAX_UNPACKED_BYTES", 1024 * 1024),
+                  patch("moodle_tasks.extract._docx") as reader):
+                result = extract_text(bomb)
+            self.assertEqual(result, {"text_error": "El archivo es demasiado grande para extraer su texto; ábrelo desde "
+                                                    "su ruta."})
+            reader.assert_not_called()
 
     def test_repeating_a_download_reuses_the_identical_file(self):
         page, response = MagicMock(), MagicMock()

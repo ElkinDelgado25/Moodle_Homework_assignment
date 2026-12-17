@@ -61,6 +61,8 @@ Los enlaces `pluginfile.php` requieren una sesión de Moodle: un `curl` sin cook
 
 `description_found=false` indica que Moodle no expuso una descripción visible; no demuestra que la actividad carezca de consigna. Una descripción que solo contiene una URL se lee como instrucciones alojadas en ese enlace. Las páginas externas se leen sin JavaScript ni cookies, solo en direcciones públicas, con un máximo de 2 MB y seis redirecciones.
 
+El texto de los anexos se extrae de archivos de hasta 30 MB; un DOCX o PPTX, además, no puede ocupar más de 200 MB descomprimido, para que un archivo comprimido de forma maliciosa no agote la memoria.
+
 ### Subida
 
 La subida exige una petición explícita del usuario. Antes de abrir Moodle rechaza credenciales, la carpeta de configuración, archivos o carpetas ocultas, rutas del sistema (`/proc`, `/etc`, `/dev`...), enlaces simbólicos hacia ellas, archivos vacíos, de más de 100 MB o de tipos no habituales, y PDF/DOCX con firma incorrecta. En Moodle:

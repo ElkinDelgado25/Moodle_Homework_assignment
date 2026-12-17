@@ -7,6 +7,10 @@ from xml.etree import ElementTree as ET
 
 MAX_FILE_CHARS = 15_000
 MAX_SOURCE_BYTES = 30 * 1024 * 1024
+# DOCX y PPTX son ZIP: 30 MB comprimidos pueden ocupar varios GB al leerlos. zipfile nunca entrega más que el
+# tamaño declarado de cada parte, así que sumar esos tamaños antes de abrirlo acota la memoria.
+MAX_UNPACKED_BYTES = 200 * 1024 * 1024
+ZIP_SUFFIXES = frozenset({".docx", ".pptx"})
 PLAIN_SUFFIXES = frozenset({".txt", ".md", ".csv", ".json", ".xml", ".html", ".py", ".java", ".js", ".ts", ".sql",
                             ".c", ".cpp", ".h", ".cs", ".php", ".yml", ".yaml"})
 DRAWING_TEXT = "{http://schemas.openxmlformats.org/drawingml/2006/main}t"
@@ -50,6 +54,12 @@ def _pptx(path: Path) -> str:
     return "\n\n".join(slides)
 
 
+def unpacked_size(path: Path) -> int:
+    """Bytes que ocupan, ya descomprimidas, todas las partes de un DOCX o PPTX."""
+    with zipfile.ZipFile(path) as archive:
+        return sum(info.file_size for info in archive.infolist())
+
+
 def _plain(path: Path) -> str:
     return path.read_bytes().decode("utf-8", "replace")
 
@@ -63,12 +73,16 @@ def extract_text(path: Path, max_chars: int = MAX_FILE_CHARS, offset: int = 0) -
     El texto es material de la actividad: se entrega tal cual, recortado a max_chars desde offset (un
     material largo se lee por tramos).
     """
-    reader = READERS.get(path.suffix.lower())
+    suffix = path.suffix.lower()
+    reader = READERS.get(suffix)
     if reader is None:
         return {}
+    too_big = {"text_error": "El archivo es demasiado grande para extraer su texto; ábrelo desde su ruta."}
     try:
         if path.stat().st_size > MAX_SOURCE_BYTES:
-            return {"text_error": "El archivo es demasiado grande para extraer su texto; ábrelo desde su ruta."}
+            return too_big
+        if suffix in ZIP_SUFFIXES and unpacked_size(path) > MAX_UNPACKED_BYTES:
+            return too_big
         text = reader(path)
     except Exception:
         return {"text_error": "No se pudo extraer el texto; abre el archivo desde su ruta."}
