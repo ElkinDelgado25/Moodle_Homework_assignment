@@ -117,15 +117,21 @@ def validation_message(error: ValidationError) -> str:
     return "Argumentos no válidos; corrige solo esto y vuelve a llamar:\n" + "\n".join(lines)
 
 
+# Límites de tamaño contra abusos (20.000 caracteres, 800 bloques...): el agente no los necesita para elegir los
+# argumentos y pydantic los sigue validando, con invalid_arguments si se superan.
+SIZE_LIMITS = frozenset({"maxLength", "minLength", "maxItems", "minItems"})
+
+
 def slim_schema(schema: Any) -> Any:
-    """Quita los title autogenerados y el «anyOf … null» de los opcionales: menos texto, mismo contrato."""
+    """Quita los title autogenerados, el «anyOf … null» de los opcionales y los límites de tamaño: menos texto en
+    el catálogo que el agente lee en cada conversación, mismo contrato."""
     if isinstance(schema, list):
         return [slim_schema(item) for item in schema]
     if not isinstance(schema, dict):
         return schema
     result: dict[str, Any] = {}
     for key, value in schema.items():
-        if key == "title" and isinstance(value, str):
+        if (key == "title" and isinstance(value, str)) or (key in SIZE_LIMITS and isinstance(value, int)):
             continue
         if key in ("properties", "$defs") and isinstance(value, dict):
             result[key] = {name: slim_schema(item) for name, item in value.items()}

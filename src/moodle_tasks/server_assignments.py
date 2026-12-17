@@ -11,7 +11,7 @@ from pydantic import BeforeValidator, Field
 
 from . import session
 from .assignment import read_assignment
-from .availability import check_upload_availability
+from . import availability
 from .core import NO_DESCRIPTION, Assignment, is_pending
 from .downloads import attachments_directory, download_attachment
 from .extract import MAX_FILE_CHARS, extract_text
@@ -73,12 +73,12 @@ OUTPUT_SCHEMAS: dict[str, dict[str, Any]] = {
         linked_resources=_array(url=_S, content=_S, truncated=_B, next_offset=_I, error=_S),
         linked_content_incomplete=_B,
         feedback=_object(grade=_S, graded_at=_SN, graded_by=_S, comments=_S, files=_array(name=_S, url=_S))),
-    "check_assignment_upload_availability": _object(assignment_id=_I, title=_S, due_at=_SN, original_due_at=_SN,
-                                                     cutoff_at=_SN, submitted=_BN, upload_available=_BN, reason=_S),
-    "list_overdue_upload_availability": _object(checked_at=_S, coverage=_S, incomplete=_B, errors=_STRINGS,
-                                                assignments=_array(assignment_id=_I, title=_S, course=_S, url=_S,
-                                                                   due_at=_SN, cutoff_at=_SN, submitted=_BN,
-                                                                   upload_available=_BN, reason=_S)),
+    # Una tarea (assignment_id... reason) o todas las vencidas (checked_at... assignments).
+    "check_upload_availability": _object(
+        assignment_id=_I, title=_S, due_at=_SN, original_due_at=_SN, cutoff_at=_SN, submitted=_BN,
+        upload_available=_BN, reason=_S, checked_at=_S, coverage=_S, incomplete=_B, errors=_STRINGS,
+        assignments=_array(assignment_id=_I, title=_S, course=_S, url=_S, due_at=_SN, cutoff_at=_SN, submitted=_BN,
+                           upload_available=_BN, reason=_S)),
     "download_assignment_attachments": _object(
         assignment_id=_I, destination_directory=_S, downloaded_count=_I, incomplete=_B,
         files=_array(name=_S, path=_S, reused=_B, text=_S, text_truncated=_B, text_error=_S),
@@ -175,7 +175,7 @@ class AssignmentTools(ToolsBase):
         settings = self.config()
         resolved_id = assignment_id_from_reference(assignment_id, url, settings.base_url)
         with session.moodle_page(settings) as (_, page):
-            return check_upload_availability(page, settings, resolved_id)
+            return availability.check_upload_availability(page, settings, resolved_id)
 
     def list_overdue_uploads(self, progress) -> dict[str, Any]:
         settings = self.config()
@@ -194,7 +194,7 @@ class AssignmentTools(ToolsBase):
                         results.append({**base, "upload_available": None, "reason": "No se pudo identificar la tarea."})
                         continue
                     try:
-                        details = check_upload_availability(page, settings, identifier)
+                        details = availability.check_upload_availability(page, settings, identifier)
                         # El índice no conoce prórrogas; la fecha individual tiene prioridad.
                         if details.get("due_at") and details["due_at"] >= checked_at:
                             continue
@@ -280,18 +280,16 @@ def register(server: MCPServer, tools: AssignmentTools) -> None:
         """Lee UNA tarea: description, fechas, estado, grupo, rúbrica, anexos, imágenes, el texto de hasta cinco páginas enlazadas (linked_resources) y la retroalimentación del docente (feedback). No crea archivos ni sube entregas."""
         return await tools.run("get_assignment", tools.get_task, assignment_id, url, resource_url, resource_offset)
 
-    @server.tool(title="Comprobar disponibilidad de subida", annotations=READONLY, structured_output=True)
-    async def check_assignment_upload_availability(
+    @server.tool(title="Comprobar si se puede subir", annotations=READONLY, structured_output=True)
+    async def check_upload_availability(
+        ctx: Context,
         assignment_id: AssignmentId = None,
         url: AssignmentUrl = None,
     ) -> Result:
-        """Comprueba si Moodle muestra un formulario habilitado para adjuntar archivos, también en tareas vencidas. upload_available=null significa que no pudo confirmarse. No sube ni guarda archivos; la disponibilidad puede cambiar."""
-        return await tools.run("check_assignment_upload_availability", tools.check_upload_task, assignment_id, url)
-
-    @server.tool(title="Buscar tareas vencidas que admiten archivos", annotations=READONLY, structured_output=True)
-    async def list_overdue_upload_availability(ctx: Context) -> Result:
-        """Busca todas las tareas vencidas en los cursos visibles y revisa si sus formularios admiten archivos. Incluye tareas entregadas, cerradas y no confirmadas para explicar la cobertura; presenta primero las que tienen upload_available=true. No sube ni guarda archivos."""
-        return await tools.run("list_overdue_upload_availability", tools.list_overdue_uploads, reporter(ctx))
+        """Comprueba si Moodle admite adjuntar archivos, también en tareas vencidas. Con assignment_id o url: esa tarea. Sin ellos: todas las vencidas (assignments; presenta primero las de upload_available=true). upload_available=null: no se pudo confirmar. No sube nada."""
+        if assignment_id is None and url is None:
+            return await tools.run("check_upload_availability", tools.list_overdue_uploads, reporter(ctx))
+        return await tools.run("check_upload_availability", tools.check_upload_task, assignment_id, url)
 
     @server.tool(title="Descargar y leer anexos", annotations=DOWNLOAD, structured_output=True)
     async def download_assignment_attachments(

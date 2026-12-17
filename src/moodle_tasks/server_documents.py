@@ -172,7 +172,7 @@ def register(server: MCPServer, tools: DocumentTools) -> None:
         open_pdf: Annotated[bool, Field(description="Abre el PDF al terminar.")] = True,
         pdf_engine: Literal["auto", "builtin", "libreoffice"] = "auto",
     ) -> Result:
-        """Genera el entregable: DOCX editable (Word/WPS) y su PDF con portada ULEAM y APA 7. Tú redactas el contenido real en document; el servidor pone portada y formato. Pasa assignment_id para usar la materia de la tarea. Verifica el resultado y no sobrescribe archivos. Si devuelve missing_cover_fields, pide esos datos y reintenta con draft_id y cover, sin reenviar document. Práctica con repositorio: sin citas ni referencias salvo que se pidan; el enlace de GitHub es la URL confirmada (gh repo view --json url) escrita tal cual. No inventes resultados ni fuentes."""
+        """Genera el entregable: DOCX editable (Word/WPS) y su PDF con portada ULEAM y APA 7. Tú redactas el contenido real en document; el servidor pone portada y formato, verifica el resultado y no sobrescribe archivos. Práctica con repositorio: sin citas ni referencias salvo que se pidan; el enlace de GitHub es la URL confirmada (gh repo view --json url) escrita tal cual. No inventes resultados ni fuentes."""
         return await tools.run("build_delivery_document", tools.build_task, document, cover, draft_id, assignment_id,
                                destination_directory, file_name, open_pdf, pdf_engine, moodle=False)
 

@@ -49,9 +49,9 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
             return tasks, []
         with fake_browser(), patch("moodle_tasks.server_base.load_config", return_value=SETTINGS), patch(
             "moodle_tasks.server_assignments.collect_assignments", side_effect=collect
-        ), patch("moodle_tasks.server_assignments.check_upload_availability", side_effect=details):
+        ), patch("moodle_tasks.availability.check_upload_availability", side_effect=details):
             async with Client(create_server()) as client:
-                result = await client.call_tool("list_overdue_upload_availability", {})
+                result = await client.call_tool("check_upload_availability", {})
                 self.assertFalse(result.is_error)
                 data = result.structured_content
                 self.assertEqual([item["assignment_id"] for item in data["assignments"]], [1, 2, 4])
@@ -63,16 +63,16 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
         expected = {"assignment_id": 9, "title": "Tarea", "upload_available": True,
                     "reason": "Formulario habilitado"}
         with fake_browser(), patch("moodle_tasks.server_base.load_config", return_value=SETTINGS), patch(
-            "moodle_tasks.server_assignments.check_upload_availability", return_value=expected
+            "moodle_tasks.availability.check_upload_availability", return_value=expected
         ) as check:
             async with Client(create_server()) as client:
-                result = await client.call_tool("check_assignment_upload_availability", {"assignment_id": 9})
+                result = await client.call_tool("check_upload_availability", {"assignment_id": 9})
                 self.assertFalse(result.is_error)
                 self.assertEqual(result.structured_content, expected)
                 self.assertEqual(check.call_args.args[2], 9)
 
     async def test_server_instructions_are_short_and_keep_the_key_rules(self):
-        self.assertLess(len(INSTRUCTIONS), 2900)  # Incluye material de estudio y la regla de foros y cuestionarios.
+        self.assertLess(len(INSTRUCTIONS), 2750)  # 2.666 en diciembre de 2026; las reglas de cada herramienta van en su descripción.
         for phrase in ("solo muestra una URL", "No explores archivos locales", "build_delivery_document",
                        "response_markdown", "Nunca se envía para calificar", "error del servidor",
                        "list_course_materials", "última clase", "confirmed=true", "confirmation_token", "Nunca respondas cuestionarios"):
@@ -162,7 +162,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                 tools = await client.list_tools()
                 names = {tool.name for tool in tools.tools}
                 self.assertEqual(names, {"configuration_status", "check_moodle_connection", "list_assignments",
-                                         "get_assignment", "check_assignment_upload_availability", "list_overdue_upload_availability", "download_assignment_attachments", "upload_assignment_files",
+                                         "get_assignment", "check_upload_availability", "download_assignment_attachments", "upload_assignment_files",
                                          "get_document_template", "build_delivery_document", "finish_delivery",
                                          "list_course_materials", "read_course_material", "get_grades",
                                          "list_calendar_events", "read_forum", "reply_to_forum", "list_quizzes",
@@ -175,7 +175,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                 for tool in tools.tools:
                     self.assertLess(len(tool.description or ""), 700, tool.name)
                 total = sum(len(json.dumps(tool.model_dump(by_alias=True, exclude_none=True), ensure_ascii=False)) for tool in tools.tools)
-                self.assertLess(total, 28_000)  # Incluye material de estudio, notas, foros, agenda y mensajes.
+                self.assertLess(total, 26_000)  # 25.157 en diciembre de 2026, tras unir la disponibilidad de subida.
                 result = await client.call_tool("configuration_status")
                 self.assertEqual(result.structured_content, {"configured": True, "missing_variables": []})
                 self.assertNotIn("private-test-password", str(result))

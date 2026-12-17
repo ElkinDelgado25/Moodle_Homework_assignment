@@ -514,6 +514,21 @@ class SchemaContractTests(unittest.IsolatedAsyncioTestCase):
                                                             "default": None, "description": "Título"}}}
         self.assertEqual(slim_schema(schema), {"properties": {"title": {"type": "string", "description": "Título"}}})
 
+    def test_slim_schema_drops_size_limits_but_not_fields_with_those_names(self):
+        schema = {"properties": {"maxLength": {"type": "integer", "minimum": 1},
+                                 "items": {"type": "array", "maxItems": 10, "items": {"type": "string", "maxLength": 5}}}}
+        self.assertEqual(slim_schema(schema), {"properties": {"maxLength": {"type": "integer", "minimum": 1},
+                                                              "items": {"type": "array", "items": {"type": "string"}}}})
+
+    async def test_size_limits_are_still_validated_although_they_are_not_published(self):
+        async with Client(create_server()) as client:
+            tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+            self.assertNotIn("maxLength", json.dumps(tools["reply_to_forum"].input_schema))
+            result = await client.call_tool("reply_to_forum", {"url": "https://moodle.test/mod/forum/discuss.php?d=1",
+                                                               "message": "x" * 10_001})
+        self.assertEqual(result.structured_content["error_code"], "invalid_arguments")
+        self.assertIn("message", result.structured_content["message"])
+
     async def test_published_schemas_are_lean_and_describe_real_outputs(self):
         async with Client(create_server()) as client:
             tools = {tool.name: tool for tool in (await client.list_tools()).tools}
@@ -529,7 +544,7 @@ class SchemaContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("save_unconfirmed", tools["upload_assignment_files"].output_schema["properties"]["status"]["enum"])
         self.assertFalse(tools["configuration_status"].annotations.open_world_hint)
         total = sum(len(json.dumps(tool.model_dump(by_alias=True, exclude_none=True), ensure_ascii=False)) for tool in tools.values())
-        self.assertLess(total, 28_000)  # Incluye material de estudio, notas, foros, agenda y mensajes.
+        self.assertLess(total, 26_000)  # 25.157 en diciembre de 2026, tras unir la disponibilidad de subida.
         self.assertFalse(tools["reply_to_forum"].annotations.read_only_hint)
         self.assertTrue(tools["list_quizzes"].annotations.read_only_hint)
 
