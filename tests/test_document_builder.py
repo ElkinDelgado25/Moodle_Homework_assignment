@@ -490,7 +490,7 @@ class ToolTests(unittest.TestCase):
         self.config = self.root / "config"
         self.config.mkdir()
         (self.config / "document_profile.json").write_text(json.dumps({"student_1": "Carlos Mendoza", "courses": ["Desarrollo Móvil"]}))
-        for target, value in (("moodle_tasks.server.user_config_dir", self.config),
+        for target, value in (("moodle_tasks.server_documents.user_config_dir", self.config),
                               ("moodle_tasks.paths.user_config_dir", self.config),
                               ("moodle_tasks.paths.user_cache_dir", self.root / "cache"),
                               ("moodle_tasks.delivery.user_cache_dir", self.root / "cache"),
@@ -499,7 +499,7 @@ class ToolTests(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.opened = []
-        patcher = patch("moodle_tasks.server.open_file", side_effect=lambda path: self.opened.append(path) or True)
+        patcher = patch("moodle_tasks.server_documents.open_file", side_effect=lambda path: self.opened.append(path) or True)
         patcher.start()
         self.addCleanup(patcher.stop)
 

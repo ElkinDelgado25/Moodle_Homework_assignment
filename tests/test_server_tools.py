@@ -7,7 +7,8 @@ from unittest.mock import patch
 
 import helpers  # noqa: F401 - aísla las pruebas de la configuración real
 from moodle_tasks.core import Assignment
-from moodle_tasks.server import SDK_CHANGED, MoodleTools, assignment_resources, create_server, publish_schemas
+from moodle_tasks.server import SDK_CHANGED, MoodleTools, create_server, publish_schemas
+from moodle_tasks.server_assignments import assignment_resources
 
 
 class MoodleToolsTests(unittest.TestCase):

@@ -30,8 +30,17 @@ class ArchitectureTests(unittest.TestCase):
         self.assertLessEqual(local_imports("config"), {"storage"})
 
     def test_only_the_entry_points_import_the_terminal_command(self):
+        # El servidor MCP la usa desde su módulo de tareas.
         importers = sorted(path.stem for path in PACKAGE.glob("*.py") if "main" in local_imports(path.stem))
-        self.assertEqual(importers, ["cli", "server"])
+        self.assertEqual(importers, ["cli", "server_assignments"])
+
+    def test_each_tool_module_only_builds_on_the_common_base(self):
+        # Los temas no se importan entre sí: server.py es el único que los junta.
+        themes = {"server_assignments", "server_materials", "server_course", "server_documents"}
+        for module in themes:
+            with self.subTest(module=module):
+                self.assertFalse(local_imports(module) & (themes | {"server"}))
+        self.assertFalse(local_imports("server_base") & (themes | {"server"}))
 
     def test_the_terminal_command_imports_each_tool_only_when_it_runs(self):
         code = ("import sys\n"
