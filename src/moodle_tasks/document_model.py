@@ -8,7 +8,6 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-
 # Caracteres que rompen XML 1.0, sustitutos sueltos y controles bidi que permiten suplantar texto.
 INVALID_TEXT = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff\ufffe\uffff\u202a-\u202e\u2066-\u2069]")
 INVISIBLE_IN_URL = re.compile("[\\s\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")

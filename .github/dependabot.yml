@@ -10,8 +10,9 @@ updates:
       time: "06:00"
       timezone: "America/Guayaquil"
     open-pull-requests-limit: 5
+    # Con include: "scope", Dependabot agrega «(deps)» al prefijo: «chore» da «chore(deps): …».
     commit-message:
-      prefix: "chore(deps)"
+      prefix: "chore"
       include: "scope"
     groups:
       python-minor:
@@ -32,7 +33,7 @@ updates:
       timezone: "America/Guayaquil"
     open-pull-requests-limit: 5
     commit-message:
-      prefix: "ci(deps)"
+      prefix: "ci"
       include: "scope"
     groups:
       github-actions:

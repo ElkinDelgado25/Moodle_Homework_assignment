@@ -8,8 +8,14 @@ from dotenv import dotenv_values
 
 import helpers  # noqa: F401 - aísla las pruebas de la configuración real
 from moodle_tasks.config import load_config
-from moodle_tasks.storage import (ConcurrentChangeError, atomic_write, default_env_file, save_credentials,
-                                  user_cache_dir, user_config_dir)
+from moodle_tasks.storage import (
+    ConcurrentChangeError,
+    atomic_write,
+    default_env_file,
+    save_credentials,
+    user_cache_dir,
+    user_config_dir,
+)
 
 
 class StorageTests(unittest.TestCase):

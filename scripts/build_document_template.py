@@ -12,7 +12,6 @@ from docx.shared import Cm, Pt, RGBColor
 
 from moodle_tasks.document_model import COVER_LINES
 
-
 ASSETS = Path(__file__).resolve().parents[1] / "src/moodle_tasks/assets"
 FONT = "Times New Roman"
 LANGUAGE = "es-EC"

@@ -13,7 +13,6 @@ from fpdf.enums import TableBordersLayout, XPos, YPos
 
 from .document_model import COVER_LINES, DeliveryDocument, figure_size_cm, paragraphs, parse_inline, reference_key
 
-
 # fontTools registra cada paso del subconjunto de fuentes en INFO: llenaría los registros del cliente MCP.
 for _logger in ("fontTools", "fontTools.subset", "fpdf"):
     logging.getLogger(_logger).setLevel(logging.WARNING)

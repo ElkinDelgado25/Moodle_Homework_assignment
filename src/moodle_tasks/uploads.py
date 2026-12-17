@@ -12,13 +12,12 @@ from urllib.parse import unquote, urlsplit
 
 from playwright.sync_api import Locator, Page
 
-from .errors import redact_credentials
 from .assignment import forbids_upload, read_assignment
 from .auth import open_authenticated_page
-from .core import submission_state
 from .config import Config
+from .core import submission_state
+from .errors import redact_credentials
 from .paths import check_upload_file
-
 
 CLOSED = re.compile(
     r"(?:(?:this )?assignment (?:is )?closed|submissions? (?:are |is )?closed|closed for submissions|"

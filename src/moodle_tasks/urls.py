@@ -3,7 +3,6 @@
 import re
 from urllib.parse import parse_qs, urlsplit
 
-
 ID_PATTERN = re.compile(r"[1-9][0-9]{0,17}", re.ASCII)
 MAX_ID = 2**63 - 1
 

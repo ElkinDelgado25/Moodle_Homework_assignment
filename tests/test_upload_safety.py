@@ -4,10 +4,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from helpers import make_docx, make_pdf
 from moodle_tasks.paths import UnsafePathError, check_upload_file, resolve_destination_directory
 from moodle_tasks.uploads import preflight_result, upload_files, validate_upload
-
-from helpers import make_docx, make_pdf
 
 
 class UploadSafetyTests(unittest.TestCase):
@@ -159,15 +158,17 @@ class UploadSafetyTests(unittest.TestCase):
         self.assertEqual(preflight_result(7, [])["status"], "blocked")
 
     def test_upload_tool_validates_before_launching_the_browser(self):
-        from moodle_tasks.server import create_server
-        from moodle_tasks.config import Config
         import asyncio
+
         from mcp import Client
+
+        from moodle_tasks.config import Config
+        from moodle_tasks.server import create_server
 
         async def run():
             settings = Config("https://moodle.test", "u", "p")
-            with patch("moodle_tasks.server.load_config", return_value=settings), \
-                    patch("moodle_tasks.server.moodle_page", side_effect=AssertionError("no debe abrir Chromium")):
+            with patch("moodle_tasks.server_base.load_config", return_value=settings), \
+                    patch("moodle_tasks.session.moodle_page", side_effect=AssertionError("no debe abrir Chromium")):
                 async with Client(create_server()) as client:
                     return await client.call_tool("upload_assignment_files",
                                                   {"assignment_id": 3, "file_paths": [str(self.credentials)]})

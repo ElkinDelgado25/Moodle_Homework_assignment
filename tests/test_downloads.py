@@ -1,3 +1,4 @@
+import os
 import tempfile
 import threading
 import unittest
@@ -8,9 +9,9 @@ from unittest.mock import MagicMock, patch
 from playwright.sync_api import sync_playwright
 
 import helpers  # noqa: F401 - aísla las pruebas de la configuración real
+from moodle_tasks.config import Config
 from moodle_tasks.downloads import attachment_name, download_attachment
 from moodle_tasks.errors import MoodleAuthenticationError, MoodleHTTPError
-from moodle_tasks.config import Config
 
 
 class DownloadTests(unittest.TestCase):
@@ -113,6 +114,16 @@ class DownloadTests(unittest.TestCase):
                 self.assertEqual(attachment_name(f"https://moodle.test/pluginfile.php/{name}.pdf"), f"{name}.pdf")
                 self.assertEqual(safe_file_name(name), name)
 
+    def test_device_names_are_saved_as_real_files_on_every_system(self):
+        # En Windows, «CON.pdf» abriría la consola en lugar de crear un archivo; el nombre limpio sí se guarda.
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("CON", "nul", "COM1", "LPT9"):
+                with self.subTest(name=name):
+                    path = Path(directory) / attachment_name(f"https://moodle.test/pluginfile.php/{name}.pdf")
+                    path.write_bytes(b"%PDF-1.4")
+                    self.assertIn(path.name, os.listdir(directory))
+                    self.assertEqual(path.read_bytes(), b"%PDF-1.4")
+
     def test_real_playwright_download_uses_browser_session_cookies(self):
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -170,6 +181,7 @@ class AttachmentNameTests(unittest.TestCase):
 class LinkedBudgetTests(unittest.TestCase):
     def test_total_text_budget_is_shared_between_links(self):
         from unittest.mock import patch
+
         from moodle_tasks import linked_content
 
         def fake_fetch(browser, links):

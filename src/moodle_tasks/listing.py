@@ -8,7 +8,6 @@ from datetime import datetime
 
 from .core import Assignment, clean_text
 
-
 # Partes que Moodle añade al nombre completo del curso, sea cual sea la carrera:
 # el paralelo delante («A -- »), la carrera con el año de la malla («/ SOFTWARE 2024 - NS»)
 # y los códigos del curso y del periodo («--1208690--20262-1»).

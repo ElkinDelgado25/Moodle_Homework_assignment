@@ -3,8 +3,8 @@ from unittest.mock import patch
 from urllib.parse import quote
 
 import helpers  # noqa: F401 - aísla las pruebas de la configuración real
-from moodle_tasks.errors import redact_credentials
 from moodle_tasks.config import Config
+from moodle_tasks.errors import redact_credentials
 from moodle_tasks.main import main
 from moodle_tasks.setup import ask_account
 
@@ -61,6 +61,7 @@ class RedactionVariantTests(unittest.TestCase):
 
     def test_basic_auth_pair_is_hidden(self):
         import base64
+
         from moodle_tasks.errors import redact_credentials
         pair = base64.b64encode(b"user1:clave-larga").decode()
         self.assertNotIn(pair, redact_credentials(f"Authorization: Basic {pair}", ("user1", "clave-larga")))

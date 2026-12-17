@@ -19,11 +19,18 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 from docx.text.paragraph import Paragraph
 
-from .document_model import (COVER_FIELDS, MAX_STUDENTS, CoverFields, DeliveryDocument, figure_size_cm,
-                             paragraphs, parse_inline, reference_key)
+from .document_model import (
+    COVER_FIELDS,
+    MAX_STUDENTS,
+    CoverFields,
+    DeliveryDocument,
+    figure_size_cm,
+    paragraphs,
+    parse_inline,
+    reference_key,
+)
 from .paths import resolve_local_file, windows_reserved
 from .storage import user_cache_dir
-
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 TEMPLATE = ASSETS / "academic-cover.docx"

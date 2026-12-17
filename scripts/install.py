@@ -14,7 +14,6 @@ from rich.prompt import Confirm
 
 from moodle_tasks import PYTHON_VERSION
 
-
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 PROJECT_NAME = "moodle-homework-assignment"
 console = Console()

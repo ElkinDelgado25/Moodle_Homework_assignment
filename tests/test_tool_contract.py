@@ -1,12 +1,12 @@
 """Contrato entre el servidor y el agente: datos limpios, errores con código y reintentos baratos."""
 
 import asyncio
-from datetime import datetime
 import json
 import tempfile
 import unittest
 import zipfile
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -16,14 +16,14 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_pla
 
 import helpers  # noqa: F401 - aísla las pruebas de la configuración real
 from moodle_tasks import linked_content
+from moodle_tasks.assignment import read_assignment
+from moodle_tasks.config import Config
+from moodle_tasks.core import Assignment
 from moodle_tasks.document import MissingCoverFields, cover_values
 from moodle_tasks.document_model import CoverFields
 from moodle_tasks.downloads import download_attachment
 from moodle_tasks.errors import MoodleHTTPError
 from moodle_tasks.extract import extract_text
-from moodle_tasks.assignment import read_assignment
-from moodle_tasks.core import Assignment
-from moodle_tasks.config import Config
 from moodle_tasks.listing import course_name, deadline_display
 from moodle_tasks.profile import load_profile, remember_teacher, teacher_for
 from moodle_tasks.server import create_server, slim_schema
@@ -111,7 +111,7 @@ EXTENDED_PAGE_EN = """
 @contextmanager
 def fake_browser():
     browser, page = MagicMock(name="browser"), MagicMock(name="page")
-    with patch("moodle_tasks.server.moodle_page") as session:
+    with patch("moodle_tasks.session.moodle_page") as session:
         session.return_value.__enter__.return_value = (browser, page)
         yield session
 
@@ -219,7 +219,7 @@ class AssignmentPageTests(unittest.TestCase):
 
 class ErrorContractTests(unittest.IsolatedAsyncioTestCase):
     async def test_argument_errors_are_short_spanish_and_coded(self):
-        with patch("moodle_tasks.server.load_config", return_value=SETTINGS):
+        with patch("moodle_tasks.server_base.load_config", return_value=SETTINGS):
             async with Client(create_server()) as client:
                 unknown = await client.call_tool("get_assignment", {"assignmentId": 5})
                 self.assertTrue(unknown.is_error)
@@ -241,9 +241,9 @@ class ErrorContractTests(unittest.IsolatedAsyncioTestCase):
     async def test_numeric_text_is_accepted_as_an_identifier(self):
         task = Assignment("Tarea", TASK_URL, "Consigna", "", "Sin entrega", False)
         linked = {"linked_resources": [], "links_omitted": 0, "linked_content_incomplete": False}
-        with fake_browser(), patch("moodle_tasks.server.load_config", return_value=SETTINGS), \
-                patch("moodle_tasks.server.read_assignment", return_value=task) as read, \
-                patch("moodle_tasks.server.read_linked_resources", return_value=linked):
+        with fake_browser(), patch("moodle_tasks.server_base.load_config", return_value=SETTINGS), \
+                patch("moodle_tasks.server_assignments.read_assignment", return_value=task) as read, \
+                patch("moodle_tasks.server_assignments.read_linked_resources", return_value=linked):
             async with Client(create_server()) as client:
                 result = await client.call_tool("get_assignment", {"assignment_id": "9"})
                 self.assertFalse(result.is_error, text_of(result))
@@ -255,8 +255,8 @@ class ErrorContractTests(unittest.IsolatedAsyncioTestCase):
         cases = ((timeout, "timeout", True), (MoodleHTTPError(404, TASK_URL), "not_found", False),
                  (MoodleHTTPError(502, TASK_URL), "moodle_server_error", True))
         for failure, code, retryable in cases:
-            with fake_browser(), patch("moodle_tasks.server.load_config", return_value=SETTINGS), \
-                    patch("moodle_tasks.server.read_assignment", side_effect=failure):
+            with fake_browser(), patch("moodle_tasks.server_base.load_config", return_value=SETTINGS), \
+                    patch("moodle_tasks.server_assignments.read_assignment", side_effect=failure):
                 async with Client(create_server()) as client:
                     result = await client.call_tool("get_assignment", {"assignment_id": 9})
             self.assertTrue(result.is_error)
@@ -278,8 +278,8 @@ class ListingContractTests(unittest.IsolatedAsyncioTestCase):
             options["stats"].update(source="dashboard", candidates_checked=0, timeline_status="empty")
             return [], []
 
-        with patch("moodle_tasks.server.collect_assignments", side_effect=collect), \
-                patch("moodle_tasks.server.load_config", return_value=SETTINGS):
+        with patch("moodle_tasks.server_assignments.collect_assignments", side_effect=collect), \
+                patch("moodle_tasks.server_base.load_config", return_value=SETTINGS):
             async with Client(create_server()) as client:
                 data = (await client.call_tool("list_assignments")).structured_content
         self.assertFalse(data["incomplete"])
@@ -287,8 +287,8 @@ class ListingContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("No se encontraron tareas pendientes", data["response_markdown"])
 
     async def test_unreadable_timeline_stays_incomplete(self):
-        with patch("moodle_tasks.server.collect_assignments", return_value=([], [])), \
-                patch("moodle_tasks.server.load_config", return_value=SETTINGS):
+        with patch("moodle_tasks.server_assignments.collect_assignments", return_value=([], [])), \
+                patch("moodle_tasks.server_base.load_config", return_value=SETTINGS):
             async with Client(create_server()) as client:
                 data = (await client.call_tool("list_assignments")).structured_content
         self.assertTrue(data["incomplete"])
@@ -297,8 +297,8 @@ class ListingContractTests(unittest.IsolatedAsyncioTestCase):
     async def test_has_more_tells_when_the_limit_left_rows_out(self):
         tasks = [Assignment(f"Tarea {index}", f"https://moodle.test/mod/assign/view.php?id={index}", "", "", "", False,
                             due_at="2999-01-01T10:00:00") for index in range(1, 4)]
-        with patch("moodle_tasks.server.collect_assignments", return_value=(tasks, [])) as collect, \
-                patch("moodle_tasks.server.load_config", return_value=SETTINGS):
+        with patch("moodle_tasks.server_assignments.collect_assignments", return_value=(tasks, [])) as collect, \
+                patch("moodle_tasks.server_base.load_config", return_value=SETTINGS):
             async with Client(create_server()) as client:
                 cut = (await client.call_tool("list_assignments", {"limit": 2})).structured_content
                 self.assertEqual(collect.call_args.kwargs["limit"], 3)
@@ -349,13 +349,13 @@ class BuildRetryTests(unittest.TestCase):
         self.config = self.root / "config"
         self.config.mkdir()
         (self.config / "document_profile.json").write_text(json.dumps(CoverContractTests.PROFILE))
-        for target, value in (("moodle_tasks.server.user_config_dir", self.config),
+        for target, value in (("moodle_tasks.server_documents.user_config_dir", self.config),
                               ("moodle_tasks.paths.user_config_dir", self.config),
                               ("moodle_tasks.paths.user_cache_dir", self.root / "cache"),
                               ("moodle_tasks.delivery.user_cache_dir", self.root / "cache"),
                               ("moodle_tasks.document.find_soffice", None),
-                              ("moodle_tasks.server.open_file", True),
-                              ("moodle_tasks.server.load_config", SETTINGS)):
+                              ("moodle_tasks.server_documents.open_file", True),
+                              ("moodle_tasks.server_base.load_config", SETTINGS)):
             patcher = patch(target, return_value=value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -367,8 +367,8 @@ class BuildRetryTests(unittest.TestCase):
         destination = str(self.root / "Entregas")
 
         async def run():
-            with fake_browser(), patch("moodle_tasks.server.read_assignment", return_value=task), \
-                    patch("moodle_tasks.server.read_linked_resources", return_value=linked):
+            with fake_browser(), patch("moodle_tasks.server_assignments.read_assignment", return_value=task), \
+                    patch("moodle_tasks.server_assignments.read_linked_resources", return_value=linked):
                 async with Client(create_server()) as client:
                     await client.call_tool("get_assignment", {"assignment_id": 9})
                     first = await client.call_tool("build_delivery_document", {
@@ -418,6 +418,31 @@ class AttachmentTextTests(unittest.TestCase):
             broken = Path(directory) / "roto.pdf"
             broken.write_bytes(b"no es un pdf")
             self.assertIn("text_error", extract_text(broken))
+
+    def test_reading_by_parts_extracts_the_file_once_until_it_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "apuntes.txt"
+            path.write_text("abcdefghij", encoding="utf-8")
+            reader = MagicMock(side_effect=lambda source: source.read_text(encoding="utf-8"))
+            with patch.dict("moodle_tasks.extract.READERS", {".txt": reader}):
+                parts = [extract_text(path, 4, offset)["text"] for offset in (0, 4, 8)]
+                self.assertEqual((parts, reader.call_count), (["abcd", "efgh", "ij"], 1))
+                path.write_text("otro texto más largo", encoding="utf-8")
+                self.assertEqual(extract_text(path, 5)["text"], "otro ")
+                self.assertEqual(reader.call_count, 2)
+
+    def test_the_text_cache_forgets_the_oldest_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            paths = [Path(directory) / f"{name}.txt" for name in "abc"]
+            for path in paths:
+                path.write_text(path.stem * 3, encoding="utf-8")
+            reader = MagicMock(side_effect=lambda source: source.read_text(encoding="utf-8"))
+            with (patch.dict("moodle_tasks.extract.READERS", {".txt": reader}),
+                  patch("moodle_tasks.extract.CACHE_FILES", 2)):
+                for path in [*paths, paths[2], paths[0]]:
+                    self.assertEqual(extract_text(path)["text"], path.stem * 3)
+            # a, b y c se leen; c sigue en la caché; a ya había salido al entrar c.
+            self.assertEqual([Path(call.args[0]).stem for call in reader.call_args_list], ["a", "b", "c", "a"])
 
     def test_a_docx_that_inflates_past_the_limit_is_not_read(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -469,10 +494,10 @@ class AttachmentTextTests(unittest.TestCase):
                 return {"name": target.name, "path": str(target), "size_bytes": 31, "content_type": "text/plain",
                         "source_url": url, "reused": False}
 
-            with fake_browser(), patch("moodle_tasks.server.load_config", return_value=SETTINGS), \
-                    patch("moodle_tasks.server.read_assignment", return_value=task), \
+            with fake_browser(), patch("moodle_tasks.server_base.load_config", return_value=SETTINGS), \
+                    patch("moodle_tasks.server_assignments.read_assignment", return_value=task), \
                     patch("moodle_tasks.downloads.documents_directory", return_value=documents), \
-                    patch("moodle_tasks.server.download_attachment", side_effect=fake_download):
+                    patch("moodle_tasks.server_assignments.download_attachment", side_effect=fake_download):
                 async with Client(create_server()) as client:
                     with_text = await client.call_tool("download_assignment_attachments", {"assignment_id": 9})
                     without = await client.call_tool("download_assignment_attachments",
@@ -514,6 +539,21 @@ class SchemaContractTests(unittest.IsolatedAsyncioTestCase):
                                                             "default": None, "description": "Título"}}}
         self.assertEqual(slim_schema(schema), {"properties": {"title": {"type": "string", "description": "Título"}}})
 
+    def test_slim_schema_drops_size_limits_but_not_fields_with_those_names(self):
+        schema = {"properties": {"maxLength": {"type": "integer", "minimum": 1},
+                                 "items": {"type": "array", "maxItems": 10, "items": {"type": "string", "maxLength": 5}}}}
+        self.assertEqual(slim_schema(schema), {"properties": {"maxLength": {"type": "integer", "minimum": 1},
+                                                              "items": {"type": "array", "items": {"type": "string"}}}})
+
+    async def test_size_limits_are_still_validated_although_they_are_not_published(self):
+        async with Client(create_server()) as client:
+            tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+            self.assertNotIn("maxLength", json.dumps(tools["reply_to_forum"].input_schema))
+            result = await client.call_tool("reply_to_forum", {"url": "https://moodle.test/mod/forum/discuss.php?d=1",
+                                                               "message": "x" * 10_001})
+        self.assertEqual(result.structured_content["error_code"], "invalid_arguments")
+        self.assertIn("message", result.structured_content["message"])
+
     async def test_published_schemas_are_lean_and_describe_real_outputs(self):
         async with Client(create_server()) as client:
             tools = {tool.name: tool for tool in (await client.list_tools()).tools}
@@ -529,7 +569,7 @@ class SchemaContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("save_unconfirmed", tools["upload_assignment_files"].output_schema["properties"]["status"]["enum"])
         self.assertFalse(tools["configuration_status"].annotations.open_world_hint)
         total = sum(len(json.dumps(tool.model_dump(by_alias=True, exclude_none=True), ensure_ascii=False)) for tool in tools.values())
-        self.assertLess(total, 28_000)  # Incluye material de estudio, notas, foros, agenda y mensajes.
+        self.assertLess(total, 26_000)  # 25.157 en diciembre de 2026, tras unir la disponibilidad de subida.
         self.assertFalse(tools["reply_to_forum"].annotations.read_only_hint)
         self.assertTrue(tools["list_quizzes"].annotations.read_only_hint)
 

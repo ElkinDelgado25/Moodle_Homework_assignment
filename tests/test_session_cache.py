@@ -12,8 +12,8 @@ from playwright.sync_api import sync_playwright
 
 import helpers  # noqa: F401 - aísla las pruebas de la configuración real
 from moodle_tasks import session
-from moodle_tasks.errors import MoodleAuthenticationError
 from moodle_tasks.config import Config
+from moodle_tasks.errors import MoodleAuthenticationError
 from moodle_tasks.paths import UnsafePathError, check_upload_file
 
 CONFIG = Config("https://moodle.test", "estudiante@uleam.edu.ec", "secreto")

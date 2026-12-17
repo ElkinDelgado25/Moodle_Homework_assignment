@@ -27,7 +27,6 @@ from .config import Config, opted_out
 from .core import open_page
 from .storage import atomic_write, sessions_dir, user_config_dir
 
-
 SESSION_MAX_AGE_SECONDS = 12 * 3600
 # Chromium ocupa ~100–200 MB: se cierra tras este tiempo sin herramientas de Moodle y se reabre al volver a usarse.
 BROWSER_IDLE_SECONDS = 10 * 60

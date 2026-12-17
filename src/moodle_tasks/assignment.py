@@ -6,11 +6,17 @@ from playwright.sync_api import Page
 
 from .auth import open_authenticated_page
 from .config import Config
-from .core import (NO_DESCRIPTION, Assignment, first_text, open_page, read_feedback, read_submission_summary,
-                   submission_state)
+from .core import (
+    NO_DESCRIPTION,
+    Assignment,
+    first_text,
+    open_page,
+    read_feedback,
+    read_submission_summary,
+    submission_state,
+)
 from .linked_content import assignment_description, assignment_images, assignment_links
 from .search import parse_moodle_date
-
 
 NO_UPLOAD = re.compile(
     r"(?:no (?:se )?(?:debe|deben) (?:subir|entregar|presentar)|"

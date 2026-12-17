@@ -13,16 +13,15 @@ from rich.console import Console
 from rich.text import Text
 
 from .agents import AGENTS, detect_agents, ordered_agents, synchronize_agents
-from .errors import MoodleAuthenticationError, MoodleHTTPError, redact_credentials
 from .auth import login
 from .config import Config, config_values
+from .errors import MoodleAuthenticationError, MoodleHTTPError, redact_credentials
 from .profile import record_verified_profile
 from .session import moodle_page
 from .storage import atomic_write, save_credentials, user_config_dir
 from .system import describe_system
 from .ui import ConnectionState, show_agent_menu, show_dashboard, show_setup_menu
 from .updates import continue_with_updated_setup, update_from_setup
-
 
 DEFAULT_URL = "https://aulavirtualmoodle.uleam.edu.ec"
 

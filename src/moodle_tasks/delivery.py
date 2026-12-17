@@ -12,7 +12,6 @@ from .paths import resolve_destination_directory, resolve_local_file
 from .storage import user_cache_dir
 from .verification import DocumentCheckError, check_delivery_pair
 
-
 WORKSPACE_MAX_AGE_SECONDS = 7 * 24 * 3600
 
 

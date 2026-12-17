@@ -13,13 +13,22 @@ from pydantic import ValidationError
 from pypdf import PdfReader
 
 import helpers  # noqa: F401 - aísla las pruebas de la configuración real
-from moodle_tasks.document import (MissingCoverFields, build_delivery, build_docx, cover_values, export_pdf,
-                                   export_with_libreoffice, find_soffice, safe_file_name)
+from moodle_tasks.document import (
+    MissingCoverFields,
+    build_delivery,
+    build_docx,
+    cover_values,
+    export_pdf,
+    export_with_libreoffice,
+    find_soffice,
+    safe_file_name,
+)
 from moodle_tasks.document_model import CoverFields, DeliveryDocument, parse_inline
 from moodle_tasks.verification import check_delivery_pair, inspect_docx
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 from moodle_tasks.document import TEMPLATE  # noqa: E402 - el asset del paquete instalado
+
 COVER = CoverFields(materia="Desarrollo Móvil", nombre_docente="Ing. Ana & <Asoc>", carrera="Software",
                     curso="Quinto \"A\"", anio=2026)
 PROFILE = {"student_1": "Carlos Mendoza"}
@@ -490,7 +499,7 @@ class ToolTests(unittest.TestCase):
         self.config = self.root / "config"
         self.config.mkdir()
         (self.config / "document_profile.json").write_text(json.dumps({"student_1": "Carlos Mendoza", "courses": ["Desarrollo Móvil"]}))
-        for target, value in (("moodle_tasks.server.user_config_dir", self.config),
+        for target, value in (("moodle_tasks.server_documents.user_config_dir", self.config),
                               ("moodle_tasks.paths.user_config_dir", self.config),
                               ("moodle_tasks.paths.user_cache_dir", self.root / "cache"),
                               ("moodle_tasks.delivery.user_cache_dir", self.root / "cache"),
@@ -499,12 +508,13 @@ class ToolTests(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.opened = []
-        patcher = patch("moodle_tasks.server.open_file", side_effect=lambda path: self.opened.append(path) or True)
+        patcher = patch("moodle_tasks.server_documents.open_file", side_effect=lambda path: self.opened.append(path) or True)
         patcher.start()
         self.addCleanup(patcher.stop)
 
     def call(self, arguments):
         from mcp import Client
+
         from moodle_tasks.server import create_server
 
         async def run():

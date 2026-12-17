@@ -24,6 +24,7 @@ mcp-moodle = "moodle_tasks.cli:main"
 [dependency-groups]
 dev = [
     "pytest>=9",
+    "pytest-cov>=7",
     "pytest-xdist>=3.8",
     "ruff>=0.17.5",
 ]
@@ -43,8 +44,22 @@ testpaths = ["tests"]
 [tool.ruff]
 target-version = "py311"
 line-length = 120
+# tests/ también es código propio: helpers y fake_moodle se ordenan con moodle_tasks.
+src = ["src", "tests"]
 
 [tool.ruff.lint]
-# Reglas de errores y de corrección segura. No se activa el orden de imports para no
-# reescribir el estilo de todo el repositorio en la misma auditoría.
-select = ["E4", "E7", "E9", "F", "B", "UP", "RUF100"]
+# Reglas de errores y de corrección segura, y el orden de imports (I) desde la auditoría de diciembre de 2026.
+select = ["E4", "E7", "E9", "F", "B", "UP", "RUF100", "I"]
+
+[tool.ruff.lint.isort]
+combine-as-imports = true
+
+[tool.coverage.run]
+# Cobertura de líneas del paquete, también en los hilos (el navegador de serve corre en uno propio).
+source = ["moodle_tasks"]
+
+[tool.coverage.report]
+# Umbral mínimo: la cobertura medida el 16 de diciembre de 2026 (88,7 %). Súbelo cuando crezca; no lo bajes.
+fail_under = 88
+show_missing = true
+skip_covered = true

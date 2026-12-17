@@ -2,8 +2,8 @@
 
 import argparse
 
-from .console import configure_utf8_streams
 from .config import config_values
+from .console import configure_utf8_streams
 from .monitoring import initialize_sentry
 
 

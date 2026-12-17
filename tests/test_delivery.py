@@ -5,11 +5,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from helpers import make_docx, make_pdf
 from moodle_tasks import delivery
 from moodle_tasks.delivery import cleanup_workspaces, copy_pair, finish_delivery, open_file, prepare_workspace
 from moodle_tasks.verification import DocumentCheckError, check_delivery_pair, inspect_docx, inspect_pdf
-
-from helpers import make_docx, make_pdf
 
 
 class DeliveryTests(unittest.TestCase):
@@ -159,6 +158,26 @@ class OpenFileTests(unittest.TestCase):
             self.assertEqual(kwargs[stream], delivery.subprocess.DEVNULL)
         self.assertTrue(kwargs["start_new_session"])
         self.assertEqual(popen.call_args.args[0], ["xdg-open", str(Path("/tmp/x.pdf"))])
+
+    def test_windows_opens_with_the_default_application_without_a_subprocess(self):
+        with patch.object(delivery.sys, "platform", "win32"), \
+                patch("moodle_tasks.delivery.os.startfile", create=True) as startfile, \
+                patch("moodle_tasks.delivery.subprocess.Popen") as popen:
+            self.assertTrue(open_file(Path("C:/Users/a/Documents/Informe.pdf")))
+        startfile.assert_called_once_with(str(Path("C:/Users/a/Documents/Informe.pdf")))
+        popen.assert_not_called()
+
+    def test_windows_reports_a_file_it_could_not_open(self):
+        with patch.object(delivery.sys, "platform", "win32"), \
+                patch("moodle_tasks.delivery.os.startfile", create=True, side_effect=OSError("sin aplicación")):
+            self.assertFalse(open_file(Path("C:/Users/a/Documents/Informe.pdf")))
+
+    def test_macos_opens_with_open(self):
+        with patch.object(delivery.sys, "platform", "darwin"), \
+                patch("moodle_tasks.delivery.shutil.which", return_value="/usr/bin/open"), \
+                patch("moodle_tasks.delivery.subprocess.Popen") as popen:
+            self.assertTrue(open_file(Path("/Users/a/Informe.pdf")))
+        self.assertEqual(popen.call_args.args[0], ["open", str(Path("/Users/a/Informe.pdf"))])
 
     def test_no_display_skips_opening(self):
         environment = {key: value for key, value in os.environ.items() if key not in ("DISPLAY", "WAYLAND_DISPLAY")}

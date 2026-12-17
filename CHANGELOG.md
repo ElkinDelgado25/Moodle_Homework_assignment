@@ -4,6 +4,22 @@ Los cambios importantes de cada versión de Moodle MCP. El formato sigue [Keep a
 
 `mcp-moodle update` solo instala versiones con release en GitHub. Una versión que aparece aquí sin release (0.4.5, 0.4.6 y 0.5.0) se publicó dentro de la siguiente que sí lo tuvo.
 
+## [Sin publicar]
+
+### Cambiado
+
+- `check_upload_availability` reemplaza a `check_assignment_upload_availability` y `list_overdue_upload_availability`: con `assignment_id` o `url` revisa esa tarea; sin argumentos, todas las vencidas.
+- El catálogo MCP que el agente lee en cada conversación pasa de ~30.100 a ~27.800 caracteres: los esquemas ya no publican los límites de tamaño (el servidor los sigue validando) y las instrucciones no repiten lo que dicen los parámetros.
+- El texto extraído de un anexo o material se guarda en memoria: leerlo por tramos ya no vuelve a abrir el PDF entero (un PDF de 150 páginas en tres tramos pasa de 2,25 s a 0,78 s).
+- `server.py` se divide por tema: `server_base`, `server_assignments`, `server_materials`, `server_course` y `server_documents`.
+
+### Mantenimiento
+
+- La CI mide la cobertura con `pytest-cov` (88,7 % de líneas) y falla si baja del 88 %.
+- La suite de pruebas también se ejecuta en Windows y macOS, no solo la instalación.
+- Ruff ordena los imports (regla `I`).
+- Los títulos de Dependabot ya no repiten «(deps)».
+
 ## [0.6.0] - 2026-12-16
 
 ### Agregado

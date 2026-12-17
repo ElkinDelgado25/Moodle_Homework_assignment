@@ -7,11 +7,10 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import Page, TimeoutError as PlaywrightTimeoutError
 
-from .core import Assignment, is_pending, open_page, submission_state
 from .config import Config
+from .core import Assignment, is_pending, open_page, submission_state
 from .moodle_api import MoodleServiceError, action_events, enrolled_courses
 from .urls import assignment_view_id, moodle_path, parse_id
-
 
 MODES = ("upcoming", "overdue", "all")
 MONTHS = {

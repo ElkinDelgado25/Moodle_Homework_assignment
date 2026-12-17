@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 from mcp import Client
 
-from helpers import make_pdf
 from fake_moodle import FakeMoodle
+from helpers import make_pdf
 from moodle_tasks import session
 from moodle_tasks.server import create_server
 
@@ -33,7 +33,7 @@ class EndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.patchers = [
             patch.dict(os.environ, environment, clear=True),
             *(patch(target, return_value=self.config_dir) for target in (
-                "moodle_tasks.server.user_config_dir", "moodle_tasks.session.user_config_dir",
+                "moodle_tasks.server_documents.user_config_dir", "moodle_tasks.session.user_config_dir",
                 "moodle_tasks.paths.user_config_dir")),
             *(patch(target, return_value=self.root / "cache" / "sessions") for target in (
                 "moodle_tasks.session.sessions_dir", "moodle_tasks.paths.sessions_dir")),
@@ -42,7 +42,7 @@ class EndToEndTests(unittest.IsolatedAsyncioTestCase):
             patch("moodle_tasks.paths.default_env_file", return_value=self.env_file),
             patch("moodle_tasks.downloads.documents_directory", return_value=self.root / "Documentos"),
             patch("moodle_tasks.document.find_soffice", return_value=None),
-            patch("moodle_tasks.server.open_file", side_effect=lambda path: self.opened.append(path) or True),
+            patch("moodle_tasks.server_documents.open_file", side_effect=lambda path: self.opened.append(path) or True),
         ]
         for patcher in self.patchers:
             patcher.start()

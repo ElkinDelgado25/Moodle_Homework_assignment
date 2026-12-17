@@ -4,8 +4,14 @@ import unittest
 from datetime import datetime
 
 import helpers  # noqa: F401 - aísla las pruebas de la configuración real
-from moodle_tasks.forums import (already_posted, author_id, confirmation_token, is_announcements, posts_from_nodes,
-                                 reply_html)
+from moodle_tasks.forums import (
+    already_posted,
+    author_id,
+    confirmation_token,
+    is_announcements,
+    posts_from_nodes,
+    reply_html,
+)
 from moodle_tasks.grades import assignment_progress, grade_items_from_rows, overview_from_rows
 from moodle_tasks.notifications import conversations_from_service, events_from_service, notifications_from_service
 from moodle_tasks.people import group_from_rows

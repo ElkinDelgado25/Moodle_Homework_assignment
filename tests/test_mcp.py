@@ -11,10 +11,11 @@ from unittest.mock import MagicMock, patch
 from mcp import Client, StdioServerParameters
 
 import helpers  # noqa: F401 - aísla las pruebas de la configuración real
-from moodle_tasks.errors import MoodleHTTPError
-from moodle_tasks.core import Assignment
 from moodle_tasks.config import Config
-from moodle_tasks.server import INSTRUCTIONS, assignment_id_from_reference, create_server
+from moodle_tasks.core import Assignment
+from moodle_tasks.errors import MoodleHTTPError
+from moodle_tasks.server import INSTRUCTIONS, create_server
+from moodle_tasks.server_assignments import assignment_id_from_reference
 
 SETTINGS = Config("https://moodle.test", "test", "test")
 
@@ -23,7 +24,7 @@ SETTINGS = Config("https://moodle.test", "test", "test")
 def fake_browser():
     """Sustituye el navegador de session.moodle_page sin abrir Chromium ni guardar sesiones."""
     browser, page = MagicMock(name="browser"), MagicMock(name="page")
-    with patch("moodle_tasks.server.moodle_page") as session:
+    with patch("moodle_tasks.session.moodle_page") as session:
         session.return_value.__enter__.return_value = (browser, page)
         yield session
 
@@ -46,11 +47,11 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((kwargs["mode"], kwargs["limit"], kwargs["only_pending"]), ("overdue", None, False))
             kwargs["stats"]["candidates_checked"] = 4
             return tasks, []
-        with fake_browser(), patch("moodle_tasks.server.load_config", return_value=SETTINGS), patch(
-            "moodle_tasks.server.collect_assignments", side_effect=collect
-        ), patch("moodle_tasks.server.check_upload_availability", side_effect=details):
+        with fake_browser(), patch("moodle_tasks.server_base.load_config", return_value=SETTINGS), patch(
+            "moodle_tasks.server_assignments.collect_assignments", side_effect=collect
+        ), patch("moodle_tasks.availability.check_upload_availability", side_effect=details):
             async with Client(create_server()) as client:
-                result = await client.call_tool("list_overdue_upload_availability", {})
+                result = await client.call_tool("check_upload_availability", {})
                 self.assertFalse(result.is_error)
                 data = result.structured_content
                 self.assertEqual([item["assignment_id"] for item in data["assignments"]], [1, 2, 4])
@@ -61,17 +62,17 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_check_upload_availability_tool(self):
         expected = {"assignment_id": 9, "title": "Tarea", "upload_available": True,
                     "reason": "Formulario habilitado"}
-        with fake_browser(), patch("moodle_tasks.server.load_config", return_value=SETTINGS), patch(
-            "moodle_tasks.server.check_upload_availability", return_value=expected
+        with fake_browser(), patch("moodle_tasks.server_base.load_config", return_value=SETTINGS), patch(
+            "moodle_tasks.availability.check_upload_availability", return_value=expected
         ) as check:
             async with Client(create_server()) as client:
-                result = await client.call_tool("check_assignment_upload_availability", {"assignment_id": 9})
+                result = await client.call_tool("check_upload_availability", {"assignment_id": 9})
                 self.assertFalse(result.is_error)
                 self.assertEqual(result.structured_content, expected)
                 self.assertEqual(check.call_args.args[2], 9)
 
     async def test_server_instructions_are_short_and_keep_the_key_rules(self):
-        self.assertLess(len(INSTRUCTIONS), 2900)  # Incluye material de estudio y la regla de foros y cuestionarios.
+        self.assertLess(len(INSTRUCTIONS), 2750)  # 2.666 en diciembre de 2026; las reglas de cada herramienta van en su descripción.
         for phrase in ("solo muestra una URL", "No explores archivos locales", "build_delivery_document",
                        "response_markdown", "Nunca se envía para calificar", "error del servidor",
                        "list_course_materials", "última clase", "confirmed=true", "confirmation_token", "Nunca respondas cuestionarios"):
@@ -100,12 +101,12 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                           "Desarrollar la aplicación y presentar un informe.", "", "", False)
         linked = {"linked_resources": [], "links_omitted": 0, "linked_content_incomplete": False}
         with tempfile.TemporaryDirectory() as directory, fake_browser(), patch(
-            "moodle_tasks.server.user_config_dir", return_value=Path(directory)
-        ), patch("moodle_tasks.server.load_config", return_value=SETTINGS), patch(
-            "moodle_tasks.server.read_assignment", return_value=task
-        ), patch("moodle_tasks.server.read_linked_resources", return_value=linked) as read_links, patch(
-            "moodle_tasks.server.download_attachment"
-        ) as download, patch("moodle_tasks.server.upload_files") as upload:
+            "moodle_tasks.server_documents.user_config_dir", return_value=Path(directory)
+        ), patch("moodle_tasks.server_base.load_config", return_value=SETTINGS), patch(
+            "moodle_tasks.server_assignments.read_assignment", return_value=task
+        ), patch("moodle_tasks.server_assignments.read_linked_resources", return_value=linked) as read_links, patch(
+            "moodle_tasks.server_assignments.download_attachment"
+        ) as download, patch("moodle_tasks.server_assignments.upload_files") as upload:
             async with Client(create_server()) as client:
                 result = await client.call_tool("get_assignment", {"url": task.url})
                 self.assertFalse(result.is_error)
@@ -125,12 +126,12 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_server_failure_is_a_clear_tool_error_for_task_queries(self):
         failure = MoodleHTTPError(502, "https://moodle.test/login/index.php")
-        with fake_browser(), patch("moodle_tasks.server.load_config", return_value=SETTINGS), \
-                patch("moodle_tasks.server.collect_assignments", side_effect=failure), \
-                patch("moodle_tasks.server.read_assignment", side_effect=failure), \
-                patch("moodle_tasks.server.ensure_login", side_effect=failure), \
-                patch("moodle_tasks.server.upload_files", side_effect=failure), \
-                patch("moodle_tasks.server.validate_upload", return_value=([], None)):
+        with fake_browser(), patch("moodle_tasks.server_base.load_config", return_value=SETTINGS), \
+                patch("moodle_tasks.server_assignments.collect_assignments", side_effect=failure), \
+                patch("moodle_tasks.server_assignments.read_assignment", side_effect=failure), \
+                patch("moodle_tasks.server_base.ensure_login", side_effect=failure), \
+                patch("moodle_tasks.server_assignments.upload_files", side_effect=failure), \
+                patch("moodle_tasks.server_assignments.validate_upload", return_value=([], None)):
             async with Client(create_server()) as client:
                 for tool, arguments in (("list_assignments", {}), ("list_assignments", {"mode": "all"}),
                                         ("get_assignment", {"assignment_id": 1})):
@@ -161,7 +162,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                 tools = await client.list_tools()
                 names = {tool.name for tool in tools.tools}
                 self.assertEqual(names, {"configuration_status", "check_moodle_connection", "list_assignments",
-                                         "get_assignment", "check_assignment_upload_availability", "list_overdue_upload_availability", "download_assignment_attachments", "upload_assignment_files",
+                                         "get_assignment", "check_upload_availability", "download_assignment_attachments", "upload_assignment_files",
                                          "get_document_template", "build_delivery_document", "finish_delivery",
                                          "list_course_materials", "read_course_material", "get_grades",
                                          "list_calendar_events", "read_forum", "reply_to_forum", "list_quizzes",
@@ -174,7 +175,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                 for tool in tools.tools:
                     self.assertLess(len(tool.description or ""), 700, tool.name)
                 total = sum(len(json.dumps(tool.model_dump(by_alias=True, exclude_none=True), ensure_ascii=False)) for tool in tools.tools)
-                self.assertLess(total, 28_000)  # Incluye material de estudio, notas, foros, agenda y mensajes.
+                self.assertLess(total, 26_000)  # 25.157 en diciembre de 2026, tras unir la disponibilidad de subida.
                 result = await client.call_tool("configuration_status")
                 self.assertEqual(result.structured_content, {"configured": True, "missing_variables": []})
                 self.assertNotIn("private-test-password", str(result))
@@ -190,7 +191,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_document_template_points_to_the_builder(self):
         from zipfile import ZipFile
-        with tempfile.TemporaryDirectory() as directory, patch("moodle_tasks.server.user_config_dir", return_value=Path(directory)):
+        with tempfile.TemporaryDirectory() as directory, patch("moodle_tasks.server_documents.user_config_dir", return_value=Path(directory)):
             async with Client(create_server()) as client:
                 result = await client.call_tool("get_document_template")
         data = result.structured_content
@@ -206,7 +207,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("{{" + field + "}}", xml)
 
     async def test_cover_profile_is_local_filtered_and_validated(self):
-        with tempfile.TemporaryDirectory() as directory, patch("moodle_tasks.server.user_config_dir", return_value=Path(directory)):
+        with tempfile.TemporaryDirectory() as directory, patch("moodle_tasks.server_documents.user_config_dir", return_value=Path(directory)):
             profile = Path(directory) / "document_profile.json"
             profile.write_text('{"student_1": "Test Student", "password": "excluded-test-value", "year": 2026, '
                                '"subject": "Redes", "teacher": "Ing. Uno", "teachers": {"Bases de Datos": "Ing. Dos"}}')
@@ -228,9 +229,9 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                                        {"url": "https://moodle.test/pluginfile.php/good.pdf"},
                                        {"url": "https://moodle.test/pluginfile.php/bad.pdf"}])
         with tempfile.TemporaryDirectory() as directory, fake_browser() as session, patch(
-            "moodle_tasks.server.load_config", return_value=SETTINGS
-        ), patch("moodle_tasks.server.read_assignment", return_value=task), patch(
-            "moodle_tasks.server.download_attachment", side_effect=[{"path": str(Path(directory) / "good.pdf")}, RuntimeError("HTTP 403")]
+            "moodle_tasks.server_base.load_config", return_value=SETTINGS
+        ), patch("moodle_tasks.server_assignments.read_assignment", return_value=task), patch(
+            "moodle_tasks.server_assignments.download_attachment", side_effect=[{"path": str(Path(directory) / "good.pdf")}, RuntimeError("HTTP 403")]
         ) as download:
             async with Client(create_server()) as client:
                 result = await client.call_tool("download_assignment_attachments",
@@ -258,10 +259,10 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                           grade="8,50", feedback=feedback)
         linked = {"linked_resources": [], "links_omitted": 0, "linked_content_incomplete": False}
         with tempfile.TemporaryDirectory() as directory, fake_browser(), patch(
-            "moodle_tasks.server.load_config", return_value=SETTINGS
-        ), patch("moodle_tasks.server.read_assignment", return_value=task), patch(
-            "moodle_tasks.server.read_linked_resources", return_value=linked
-        ), patch("moodle_tasks.server.download_attachment",
+            "moodle_tasks.server_base.load_config", return_value=SETTINGS
+        ), patch("moodle_tasks.server_assignments.read_assignment", return_value=task), patch(
+            "moodle_tasks.server_assignments.read_linked_resources", return_value=linked
+        ), patch("moodle_tasks.server_assignments.download_attachment",
                  side_effect=lambda page, settings, url, folder: {"name": url.rsplit("/", 1)[1]}) as download:
             async with Client(create_server()) as client:
                 result = await client.call_tool("get_assignment", {"assignment_id": 9})
@@ -278,9 +279,9 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_an_ungraded_assignment_has_no_feedback_key(self):
         task = Assignment("Tarea", "https://moodle.test/mod/assign/view.php?id=9", "Consigna", "", "Sin entrega", False)
         linked = {"linked_resources": [], "links_omitted": 0, "linked_content_incomplete": False}
-        with fake_browser(), patch("moodle_tasks.server.load_config", return_value=SETTINGS), \
-                patch("moodle_tasks.server.read_assignment", return_value=task), \
-                patch("moodle_tasks.server.read_linked_resources", return_value=linked):
+        with fake_browser(), patch("moodle_tasks.server_base.load_config", return_value=SETTINGS), \
+                patch("moodle_tasks.server_assignments.read_assignment", return_value=task), \
+                patch("moodle_tasks.server_assignments.read_linked_resources", return_value=linked):
             async with Client(create_server()) as client:
                 result = await client.call_tool("get_assignment", {"assignment_id": 9})
         self.assertFalse(result.is_error, text_of(result))
@@ -294,9 +295,9 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                           due_at="2026-11-19T23:59:00", original_due_at="2026-11-12T09:00:00",
                           cutoff_at="2026-11-20T23:59:00")
         linked = {"linked_resources": [], "links_omitted": 0, "linked_content_incomplete": False}
-        with fake_browser(), patch("moodle_tasks.server.load_config", return_value=SETTINGS), \
-                patch("moodle_tasks.server.read_assignment", return_value=task), \
-                patch("moodle_tasks.server.read_linked_resources", return_value=linked):
+        with fake_browser(), patch("moodle_tasks.server_base.load_config", return_value=SETTINGS), \
+                patch("moodle_tasks.server_assignments.read_assignment", return_value=task), \
+                patch("moodle_tasks.server_assignments.read_linked_resources", return_value=linked):
             async with Client(create_server()) as client:
                 result = await client.call_tool("get_assignment", {"assignment_id": 9})
         # El cliente MCP valida structured_content contra el esquema de salida.
@@ -309,8 +310,8 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_pending_filter_includes_unknown_and_reports_partial_results(self):
         tasks = [Assignment("Tarea", "https://moodle.test/mod/assign/view.php?id=4", "Texto", "Mañana", "Estado", state)
                  for state in (True, False, None)]
-        with patch("moodle_tasks.server.collect_assignments", return_value=(tasks, ["Error de lectura"])), \
-                patch("moodle_tasks.server.load_config", return_value=SETTINGS):
+        with patch("moodle_tasks.server_assignments.collect_assignments", return_value=(tasks, ["Error de lectura"])), \
+                patch("moodle_tasks.server_base.load_config", return_value=SETTINGS):
             async with Client(create_server()) as client:
                 data = (await client.call_tool("list_assignments")).structured_content
                 self.assertEqual(data["reviewed_count"], 3)
@@ -322,8 +323,8 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
         tasks = [Assignment('App de cuadrícula', 'https://moodle.test/mod/assign/view.php?id=3', 'texto largo', '', '', False,
                             course='A -- Aplicaciones Móviles Nativas--1208706--20262-1', due_at='2026-10-11T23:59:00',
                             attachments=[{"url": "x"}], links=[{"url": "y"}])]
-        with patch('moodle_tasks.server.collect_assignments', return_value=(tasks, [])), \
-                patch('moodle_tasks.server.load_config', return_value=SETTINGS):
+        with patch('moodle_tasks.server_assignments.collect_assignments', return_value=(tasks, [])), \
+                patch('moodle_tasks.server_base.load_config', return_value=SETTINGS):
             async with Client(create_server()) as client:
                 data = (await client.call_tool('list_assignments')).structured_content
                 markdown = data['response_markdown']
@@ -345,8 +346,8 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(everything['response_markdown'].startswith('Estas son las tareas\n'))
 
     async def test_modes_and_limits(self):
-        with patch("moodle_tasks.server.collect_assignments", return_value=([], [])) as collect, \
-                patch("moodle_tasks.server.load_config", return_value=SETTINGS):
+        with patch("moodle_tasks.server_assignments.collect_assignments", return_value=([], [])) as collect, \
+                patch("moodle_tasks.server_base.load_config", return_value=SETTINGS):
             async with Client(create_server()) as client:
                 await client.call_tool("list_assignments")
                 self.assertEqual((collect.call_args.kwargs['mode'], collect.call_args.kwargs['limit']), ('upcoming', 6))
@@ -363,8 +364,8 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                        grade="10,00", requires_submission=False),
             Assignment("No abierta", "https://moodle.test/future", "", "", "", False, opens_at="2999-01-01T00:00:00"),
         ]
-        with patch("moodle_tasks.server.collect_assignments", return_value=(tasks, [])), \
-                patch("moodle_tasks.server.load_config", return_value=SETTINGS):
+        with patch("moodle_tasks.server_assignments.collect_assignments", return_value=(tasks, [])), \
+                patch("moodle_tasks.server_base.load_config", return_value=SETTINGS):
             async with Client(create_server()) as client:
                 data = (await client.call_tool("list_assignments", {"mode": "all"})).structured_content
                 self.assertEqual(data['pending_count'], 2)
@@ -376,8 +377,8 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
             options['stats'].update(candidates_checked=2, source='course_indexes', availability_unconfirmed=1)
             return [Assignment("A", "https://moodle.test/mod/assign/view.php?id=1", "", "", "", False, due_at="2999-01-01T00:00:00")], []
 
-        with patch('moodle_tasks.server.collect_assignments', side_effect=collect), \
-                patch('moodle_tasks.server.load_config', return_value=SETTINGS):
+        with patch('moodle_tasks.server_assignments.collect_assignments', side_effect=collect), \
+                patch('moodle_tasks.server_base.load_config', return_value=SETTINGS):
             async with Client(create_server()) as client:
                 data = (await client.call_tool('list_assignments')).structured_content
                 self.assertFalse(data['availability_confirmed'])
@@ -388,8 +389,8 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
             options['stats'].update(candidates_checked=12, source='course_indexes')
             return [], []
 
-        with patch('moodle_tasks.server.collect_assignments', side_effect=collect), \
-                patch('moodle_tasks.server.load_config', return_value=SETTINGS):
+        with patch('moodle_tasks.server_assignments.collect_assignments', side_effect=collect), \
+                patch('moodle_tasks.server_base.load_config', return_value=SETTINGS):
             async with Client(create_server()) as client:
                 data = (await client.call_tool('list_assignments', {'mode': 'all'})).structured_content
                 self.assertFalse(data['incomplete'])
@@ -401,8 +402,8 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
             path = Path(directory) / ".env"
             path.write_text("MOODLE_USERNAME=private-user\nMOODLE_PASSWORD=private/pass+word\n")
             leak = 'private/pass+word private%2Fpass%2Bword PRIVATE-USER "private\\/pass+word"'
-            with patch("moodle_tasks.server.collect_assignments", side_effect=RuntimeError(leak)), \
-                    patch("moodle_tasks.server.load_config", return_value=Config("https://moodle.test", "private-user", "private/pass+word")):
+            with patch("moodle_tasks.server_assignments.collect_assignments", side_effect=RuntimeError(leak)), \
+                    patch("moodle_tasks.server_base.load_config", return_value=Config("https://moodle.test", "private-user", "private/pass+word")):
                 async with Client(create_server(path)) as client:
                     result = await client.call_tool("list_assignments")
                     self.assertTrue(result.is_error)

@@ -1,7 +1,9 @@
 """Texto de los anexos descargados, para que el agente lea la consigna sin abrir el archivo."""
 
 import re
+import threading
 import zipfile
+from collections import OrderedDict
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -13,6 +15,10 @@ MAX_UNPACKED_BYTES = 200 * 1024 * 1024
 ZIP_SUFFIXES = frozenset({".docx", ".pptx"})
 PLAIN_SUFFIXES = frozenset({".txt", ".md", ".csv", ".json", ".xml", ".html", ".py", ".java", ".js", ".ts", ".sql",
                             ".c", ".cpp", ".h", ".cs", ".php", ".yml", ".yaml"})
+# Texto ya extraído, por ruta, fecha de modificación y tamaño: leer un material por tramos (next_offset) no vuelve
+# a abrir el PDF entero en cada llamada, y un archivo que cambia tiene otra clave.
+CACHE_FILES = 16
+CACHE_CHARS = 8_000_000
 DRAWING_TEXT = "{http://schemas.openxmlformats.org/drawingml/2006/main}t"
 DRAWING_PARAGRAPH = "{http://schemas.openxmlformats.org/drawingml/2006/main}p"
 
@@ -66,6 +72,34 @@ def _plain(path: Path) -> str:
 
 READERS = {".pdf": _pdf, ".docx": _docx, ".pptx": _pptx, **{suffix: _plain for suffix in PLAIN_SUFFIXES}}
 
+_cache: OrderedDict[tuple[str, int, int], str] = OrderedDict()
+_cache_lock = threading.Lock()
+
+
+class FileTooBig(ValueError):
+    """El archivo, o su contenido descomprimido, supera el límite para extraer su texto."""
+
+
+def _text(path: Path, suffix: str, reader) -> str:
+    """Texto normalizado del archivo; desde la caché si no cambió desde la última lectura."""
+    stat = path.stat()
+    if stat.st_size > MAX_SOURCE_BYTES:
+        raise FileTooBig
+    key = (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
+    with _cache_lock:
+        if key in _cache:
+            _cache.move_to_end(key)
+            return _cache[key]
+    if suffix in ZIP_SUFFIXES and unpacked_size(path) > MAX_UNPACKED_BYTES:
+        raise FileTooBig
+    text = re.sub(r"[ \t\f\v]+", " ", reader(path).replace("\x00", ""))
+    text = re.sub(r"\n\s*\n+", "\n\n", text).strip()
+    with _cache_lock:
+        _cache[key] = text
+        while len(_cache) > CACHE_FILES or sum(len(value) for value in _cache.values()) > CACHE_CHARS:
+            _cache.popitem(last=False)
+    return text
+
 
 def extract_text(path: Path, max_chars: int = MAX_FILE_CHARS, offset: int = 0) -> dict:
     """Campos de texto para el resultado de una descarga; vacío si el formato no tiene texto legible aquí.
@@ -77,17 +111,12 @@ def extract_text(path: Path, max_chars: int = MAX_FILE_CHARS, offset: int = 0) -
     reader = READERS.get(suffix)
     if reader is None:
         return {}
-    too_big = {"text_error": "El archivo es demasiado grande para extraer su texto; ábrelo desde su ruta."}
     try:
-        if path.stat().st_size > MAX_SOURCE_BYTES:
-            return too_big
-        if suffix in ZIP_SUFFIXES and unpacked_size(path) > MAX_UNPACKED_BYTES:
-            return too_big
-        text = reader(path)
+        text = _text(path, suffix, reader)
+    except FileTooBig:
+        return {"text_error": "El archivo es demasiado grande para extraer su texto; ábrelo desde su ruta."}
     except Exception:
         return {"text_error": "No se pudo extraer el texto; abre el archivo desde su ruta."}
-    text = re.sub(r"[ \t\f\v]+", " ", text.replace("\x00", ""))
-    text = re.sub(r"\n\s*\n+", "\n\n", text).strip()
     if not text:
         return {"text_error": "El archivo no contiene texto extraíble (puede ser un documento escaneado)."}
     if max_chars <= 0:
