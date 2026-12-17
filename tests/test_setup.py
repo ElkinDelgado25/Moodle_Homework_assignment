@@ -180,7 +180,7 @@ class SetupTests(unittest.TestCase):
         from moodle_tasks.ui import show_setup_menu
 
         output = io.StringIO()
-        with patch("moodle_tasks.ui.Console", side_effect=lambda: Console(file=output, width=100)):
+        with patch("moodle_tasks.ui.Console", side_effect=lambda **options: Console(file=output, width=100, **options)):
             show_setup_menu()
         lines = [line.strip(" │") for line in output.getvalue().splitlines() if line.strip(" │")[:1].isdigit()]
         self.assertEqual(lines, ["1  Cambiar credenciales", "2  Configurar otro agente", "3  Validar cuenta", "4  Salir"])

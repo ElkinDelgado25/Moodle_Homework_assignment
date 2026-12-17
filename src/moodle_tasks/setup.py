@@ -9,7 +9,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-from rich.console import Console
 from rich.text import Text
 
 from .agents import AGENTS, detect_agents, ordered_agents, synchronize_agents
@@ -20,7 +19,7 @@ from .profile import record_verified_profile
 from .session import moodle_page
 from .storage import atomic_write, save_credentials, user_config_dir
 from .system import describe_system
-from .ui import ConnectionState, show_agent_menu, show_dashboard, show_setup_menu
+from .ui import ConnectionState, show_agent_menu, show_dashboard, show_setup_menu, themed_console
 from .updates import continue_with_updated_setup, update_from_setup
 
 DEFAULT_URL = "https://aulavirtualmoodle.uleam.edu.ec"
@@ -33,9 +32,9 @@ def valid_username(username: str) -> bool:
 
 
 def prepare_browser(log_dir: Path | None = None) -> None:
-    console = Console()
+    console = themed_console()
     console.print(Text(f"Sistema detectado: {describe_system()}"))
-    with console.status("Preparando Moodle MCP · instalando Chromium en segundo plano...", spinner="dots", spinner_style="#ff6555"):
+    with console.status("Preparando Moodle MCP · instalando Chromium en segundo plano...", spinner="dots"):
         result = subprocess.run(
             [sys.executable, "-m", "playwright", "install", "chromium"],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -47,7 +46,7 @@ def prepare_browser(log_dir: Path | None = None) -> None:
             "No se pudo preparar Chromium. Revisa los detalles del fallo e inténtalo de nuevo. "
             f"Los detalles del fallo están en: {log_file}"
         )
-    console.print(Text("✓ Chromium listo.", style="green"))
+    console.print(Text("✓ Chromium listo.", style="accent"))
 
 
 def verify_credentials(config: Config) -> dict[str, object]:
@@ -76,7 +75,7 @@ def ask_account(url: str) -> tuple[Config, bool]:
             continue
         config = Config(url, username, password)
         try:
-            with Console().status("Comprobando el acceso a Moodle...", spinner="dots", spinner_style="#ff6555"):
+            with themed_console().status("Comprobando el acceso a Moodle...", spinner="dots"):
                 identity = verify_credentials(config) or {}
         except MoodleAuthenticationError:
             show_dashboard(username, ConnectionState.PROBLEMS, refresh=True)
