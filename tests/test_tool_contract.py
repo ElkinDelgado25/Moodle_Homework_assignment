@@ -419,6 +419,31 @@ class AttachmentTextTests(unittest.TestCase):
             broken.write_bytes(b"no es un pdf")
             self.assertIn("text_error", extract_text(broken))
 
+    def test_reading_by_parts_extracts_the_file_once_until_it_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "apuntes.txt"
+            path.write_text("abcdefghij", encoding="utf-8")
+            reader = MagicMock(side_effect=lambda source: source.read_text(encoding="utf-8"))
+            with patch.dict("moodle_tasks.extract.READERS", {".txt": reader}):
+                parts = [extract_text(path, 4, offset)["text"] for offset in (0, 4, 8)]
+                self.assertEqual((parts, reader.call_count), (["abcd", "efgh", "ij"], 1))
+                path.write_text("otro texto más largo", encoding="utf-8")
+                self.assertEqual(extract_text(path, 5)["text"], "otro ")
+                self.assertEqual(reader.call_count, 2)
+
+    def test_the_text_cache_forgets_the_oldest_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            paths = [Path(directory) / f"{name}.txt" for name in "abc"]
+            for path in paths:
+                path.write_text(path.stem * 3, encoding="utf-8")
+            reader = MagicMock(side_effect=lambda source: source.read_text(encoding="utf-8"))
+            with (patch.dict("moodle_tasks.extract.READERS", {".txt": reader}),
+                  patch("moodle_tasks.extract.CACHE_FILES", 2)):
+                for path in [*paths, paths[2], paths[0]]:
+                    self.assertEqual(extract_text(path)["text"], path.stem * 3)
+            # a, b y c se leen; c sigue en la caché; a ya había salido al entrar c.
+            self.assertEqual([Path(call.args[0]).stem for call in reader.call_args_list], ["a", "b", "c", "a"])
+
     def test_a_docx_that_inflates_past_the_limit_is_not_read(self):
         with tempfile.TemporaryDirectory() as directory:
             bomb = Path(directory) / "bomba.docx"
