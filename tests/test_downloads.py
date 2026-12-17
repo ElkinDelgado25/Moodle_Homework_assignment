@@ -1,3 +1,4 @@
+import os
 import tempfile
 import threading
 import unittest
@@ -112,6 +113,16 @@ class DownloadTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(attachment_name(f"https://moodle.test/pluginfile.php/{name}.pdf"), f"{name}.pdf")
                 self.assertEqual(safe_file_name(name), name)
+
+    def test_device_names_are_saved_as_real_files_on_every_system(self):
+        # En Windows, «CON.pdf» abriría la consola en lugar de crear un archivo; el nombre limpio sí se guarda.
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("CON", "nul", "COM1", "LPT9"):
+                with self.subTest(name=name):
+                    path = Path(directory) / attachment_name(f"https://moodle.test/pluginfile.php/{name}.pdf")
+                    path.write_bytes(b"%PDF-1.4")
+                    self.assertIn(path.name, os.listdir(directory))
+                    self.assertEqual(path.read_bytes(), b"%PDF-1.4")
 
     def test_real_playwright_download_uses_browser_session_cookies(self):
         class Handler(BaseHTTPRequestHandler):
