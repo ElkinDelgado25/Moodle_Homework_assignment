@@ -10,11 +10,32 @@ from pydantic import BeforeValidator, Field
 
 from . import session
 from .downloads import materials_directory
-from .materials import (MAX_MATERIAL_CHARS, course_materials, latest_class, latest_class_candidates, material_dates,
-                        read_material, section_materials)
+from .materials import (
+    MAX_MATERIAL_CHARS,
+    course_materials,
+    latest_class,
+    latest_class_candidates,
+    material_dates,
+    read_material,
+    section_materials,
+)
 from .paths import resolve_destination_directory
-from .server_base import (_B, _I, _OBJECTS, _S, DOWNLOAD, MATERIAL_CACHE_SECONDS, READONLY, Result, ToolsBase, _array,
-                          _digits, _object, describe_error, reporter)
+from .server_base import (
+    _B,
+    _I,
+    _OBJECTS,
+    _S,
+    DOWNLOAD,
+    MATERIAL_CACHE_SECONDS,
+    READONLY,
+    Result,
+    ToolsBase,
+    _array,
+    _digits,
+    _object,
+    describe_error,
+    reporter,
+)
 
 MAX_SECTION_MATERIALS = 12     # materiales de una unidad leídos en una llamada
 

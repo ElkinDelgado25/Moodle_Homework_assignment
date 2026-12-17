@@ -7,7 +7,6 @@ from xml.etree import ElementTree as ET
 
 from .document_model import TEMPLATE_TOKEN
 
-
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 HYPERLINK_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"

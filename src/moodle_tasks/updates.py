@@ -21,9 +21,8 @@ from urllib.request import Request, url2pathname, urlopen
 from rich.console import Console
 from rich.prompt import Confirm
 
-from .storage import atomic_write, user_config_dir
 from . import PYTHON_VERSION
-
+from .storage import atomic_write, user_config_dir
 
 PROJECT_NAME = "moodle-homework-assignment"
 REPOSITORY = "ElkinDelgado25/Moodle_Homework_assignment"

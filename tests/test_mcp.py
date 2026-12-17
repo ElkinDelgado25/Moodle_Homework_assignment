@@ -11,9 +11,9 @@ from unittest.mock import MagicMock, patch
 from mcp import Client, StdioServerParameters
 
 import helpers  # noqa: F401 - aísla las pruebas de la configuración real
-from moodle_tasks.errors import MoodleHTTPError
-from moodle_tasks.core import Assignment
 from moodle_tasks.config import Config
+from moodle_tasks.core import Assignment
+from moodle_tasks.errors import MoodleHTTPError
 from moodle_tasks.server import INSTRUCTIONS, create_server
 from moodle_tasks.server_assignments import assignment_id_from_reference
 

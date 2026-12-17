@@ -9,15 +9,13 @@ from typing import Annotated, Any, Literal
 from mcp.server import MCPServer
 from pydantic import BeforeValidator, Field
 
-from .delivery import copy_pair, open_file, prepare_workspace
-from .delivery import finish_delivery as copy_and_open_delivery
+from .delivery import copy_pair, finish_delivery as copy_and_open_delivery, open_file, prepare_workspace
 from .document_model import COVER_FIELDS, CoverFields, DeliveryDocument
 from .downloads import documents_directory
 from .listing import course_name
 from .paths import resolve_destination_directory
 from .profile import load_profile, remember_teacher, subject_key
-from .server_base import (_B, _I, _S, _SN, _STRINGS, LOCAL, LOCAL_READONLY, Result, StrictId, ToolsBase, _digits,
-                          _object)
+from .server_base import _B, _I, _S, _SN, _STRINGS, LOCAL, LOCAL_READONLY, Result, StrictId, ToolsBase, _digits, _object
 from .storage import user_config_dir
 from .verification import DocumentCheckError, check_delivery_pair
 

@@ -18,8 +18,17 @@ from .config import ENV_FILE, config_values
 from .errors import SERVER_ERROR_MESSAGE
 from .paths import protect_credentials
 from .server_assignments import AssignmentTools
-from .server_base import (LOCAL_READONLY, READONLY, SCHEMAS, SDK_CHANGED, MoodleServer, Result, compact, slim_schema,
-                          tool_manager)
+from .server_base import (
+    LOCAL_READONLY,
+    READONLY,
+    SCHEMAS,
+    SDK_CHANGED,
+    MoodleServer,
+    Result,
+    compact,
+    slim_schema,
+    tool_manager,
+)
 from .server_course import CourseTools
 from .server_documents import DocumentTools
 from .server_materials import MaterialTools

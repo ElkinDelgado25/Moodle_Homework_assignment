@@ -15,8 +15,21 @@ from .moodle_api import course_activities, current_user_id
 from .notifications import inbox, upcoming_events
 from .people import my_group
 from .quizzes import course_quizzes
-from .server_base import (_B, _I, _OBJECTS, _S, _STRINGS, READONLY, REPLY, Result, StrictId, ToolsBase, _digits,
-                          _object, describe_error)
+from .server_base import (
+    _B,
+    _I,
+    _OBJECTS,
+    _S,
+    _STRINGS,
+    READONLY,
+    REPLY,
+    Result,
+    StrictId,
+    ToolsBase,
+    _digits,
+    _object,
+    describe_error,
+)
 from .urls import moodle_path
 
 ANNOUNCEMENTS_PER_COURSE = 5

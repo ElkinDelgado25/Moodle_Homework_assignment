@@ -9,9 +9,8 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from pydantic import BeforeValidator, Field
 
-from . import session
+from . import availability, session
 from .assignment import read_assignment
-from . import availability
 from .core import NO_DESCRIPTION, Assignment, is_pending
 from .downloads import attachments_directory, download_attachment
 from .extract import MAX_FILE_CHARS, extract_text
@@ -19,8 +18,26 @@ from .linked_content import read_linked_resources
 from .listing import course_name, deadline_display, pending_table
 from .main import collect_assignments
 from .paths import resolve_destination_directory
-from .server_base import (_B, _BN, _I, _OBJECTS, _S, _SN, _STRINGS, DOWNLOAD, READONLY, UPLOAD, Result, StrictId,
-                          ToolsBase, _array, _digits, _object, describe_error, reporter)
+from .server_base import (
+    _B,
+    _BN,
+    _I,
+    _OBJECTS,
+    _S,
+    _SN,
+    _STRINGS,
+    DOWNLOAD,
+    READONLY,
+    UPLOAD,
+    Result,
+    StrictId,
+    ToolsBase,
+    _array,
+    _digits,
+    _object,
+    describe_error,
+    reporter,
+)
 from .uploads import upload_files, validate_upload
 from .urls import assignment_view_id, moodle_path, parse_id
 

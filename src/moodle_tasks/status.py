@@ -4,8 +4,8 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .errors import redact_credentials
 from .config import config_values, load_config
+from .errors import redact_credentials
 from .setup import verify_credentials
 from .ui import ConnectionState, show_dashboard
 from .updates import check_for_updates, show_update_notice

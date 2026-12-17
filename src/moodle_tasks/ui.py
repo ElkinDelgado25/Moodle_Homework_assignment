@@ -7,8 +7,8 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from .system import describe_system
 from .agents import AgentDetection
+from .system import describe_system
 
 
 class ConnectionState(Enum):

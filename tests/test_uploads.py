@@ -7,12 +7,11 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import sync_playwright
 
-from moodle_tasks.config import Config
+from helpers import make_docx, make_pdf
 from moodle_tasks.assignment import forbids_upload
 from moodle_tasks.availability import check_upload_availability
+from moodle_tasks.config import Config
 from moodle_tasks.uploads import moodle_name, upload_files
-
-from helpers import make_docx, make_pdf
 
 
 class AssignmentUploadTests(unittest.TestCase):

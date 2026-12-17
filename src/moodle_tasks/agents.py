@@ -11,7 +11,6 @@ import tomlkit
 
 from .storage import ConcurrentChangeError, atomic_write, read_bytes
 
-
 AGENTS = {"codex": "Codex", "claude": "Claude Code", "cursor": "Cursor",
           "antigravity": "Google Antigravity", "copilot": "Copilot en VS Code"}
 

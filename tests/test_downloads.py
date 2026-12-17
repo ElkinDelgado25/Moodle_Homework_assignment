@@ -9,9 +9,9 @@ from unittest.mock import MagicMock, patch
 from playwright.sync_api import sync_playwright
 
 import helpers  # noqa: F401 - aísla las pruebas de la configuración real
+from moodle_tasks.config import Config
 from moodle_tasks.downloads import attachment_name, download_attachment
 from moodle_tasks.errors import MoodleAuthenticationError, MoodleHTTPError
-from moodle_tasks.config import Config
 
 
 class DownloadTests(unittest.TestCase):
@@ -181,6 +181,7 @@ class AttachmentNameTests(unittest.TestCase):
 class LinkedBudgetTests(unittest.TestCase):
     def test_total_text_budget_is_shared_between_links(self):
         from unittest.mock import patch
+
         from moodle_tasks import linked_content
 
         def fake_fetch(browser, links):

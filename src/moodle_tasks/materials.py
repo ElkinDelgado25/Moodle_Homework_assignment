@@ -15,7 +15,7 @@ from .auth import login, open_authenticated_page
 from .config import Config
 from .downloads import download_attachment
 from .extract import MAX_FILE_CHARS, extract_text
-from .linked_content import slice_text, fetch_link_texts, moodle_link_text
+from .linked_content import fetch_link_texts, moodle_link_text, slice_text
 from .listing import course_name
 from .profile import subject_key
 from .urls import moodle_path, parse_id, same_origin

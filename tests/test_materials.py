@@ -6,8 +6,13 @@ from pathlib import Path
 
 import helpers  # noqa: F401 - aísla las pruebas de la configuración real
 from moodle_tasks.extract import extract_text
-from moodle_tasks.materials import (latest_class, material_reference, match_courses, materials_from_rows,
-                                    section_materials)
+from moodle_tasks.materials import (
+    latest_class,
+    match_courses,
+    material_reference,
+    materials_from_rows,
+    section_materials,
+)
 
 BASE = "https://moodle.test"
 COURSES = {

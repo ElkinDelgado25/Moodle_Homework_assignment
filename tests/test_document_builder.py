@@ -13,13 +13,22 @@ from pydantic import ValidationError
 from pypdf import PdfReader
 
 import helpers  # noqa: F401 - aísla las pruebas de la configuración real
-from moodle_tasks.document import (MissingCoverFields, build_delivery, build_docx, cover_values, export_pdf,
-                                   export_with_libreoffice, find_soffice, safe_file_name)
+from moodle_tasks.document import (
+    MissingCoverFields,
+    build_delivery,
+    build_docx,
+    cover_values,
+    export_pdf,
+    export_with_libreoffice,
+    find_soffice,
+    safe_file_name,
+)
 from moodle_tasks.document_model import CoverFields, DeliveryDocument, parse_inline
 from moodle_tasks.verification import check_delivery_pair, inspect_docx
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 from moodle_tasks.document import TEMPLATE  # noqa: E402 - el asset del paquete instalado
+
 COVER = CoverFields(materia="Desarrollo Móvil", nombre_docente="Ing. Ana & <Asoc>", carrera="Software",
                     curso="Quinto \"A\"", anio=2026)
 PROFILE = {"student_1": "Carlos Mendoza"}
@@ -505,6 +514,7 @@ class ToolTests(unittest.TestCase):
 
     def call(self, arguments):
         from mcp import Client
+
         from moodle_tasks.server import create_server
 
         async def run():

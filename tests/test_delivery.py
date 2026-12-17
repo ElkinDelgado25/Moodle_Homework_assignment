@@ -5,11 +5,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from helpers import make_docx, make_pdf
 from moodle_tasks import delivery
 from moodle_tasks.delivery import cleanup_workspaces, copy_pair, finish_delivery, open_file, prepare_workspace
 from moodle_tasks.verification import DocumentCheckError, check_delivery_pair, inspect_docx, inspect_pdf
-
-from helpers import make_docx, make_pdf
 
 
 class DeliveryTests(unittest.TestCase):

@@ -7,7 +7,6 @@ from pathlib import Path
 
 from .storage import default_env_file, sessions_dir, user_cache_dir, user_config_dir
 
-
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 UPLOAD_EXTENSIONS = frozenset({
     ".pdf", ".docx", ".doc", ".odt", ".rtf", ".xlsx", ".xls", ".ods", ".csv", ".pptx", ".ppt", ".odp",

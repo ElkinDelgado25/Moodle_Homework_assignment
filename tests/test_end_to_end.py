@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 from mcp import Client
 
-from helpers import make_pdf
 from fake_moodle import FakeMoodle
+from helpers import make_pdf
 from moodle_tasks import session
 from moodle_tasks.server import create_server
 

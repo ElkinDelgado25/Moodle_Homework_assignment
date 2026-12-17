@@ -8,12 +8,11 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 from playwright.sync_api import Page
 
-from .errors import MoodleAuthenticationError, MoodleHTTPError
 from .auth import login
 from .config import Config
+from .errors import MoodleAuthenticationError, MoodleHTTPError
 from .paths import windows_reserved
 from .urls import moodle_path, same_origin
-
 
 MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024
 

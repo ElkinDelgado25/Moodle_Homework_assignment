@@ -1,12 +1,12 @@
 """Contrato entre el servidor y el agente: datos limpios, errores con código y reintentos baratos."""
 
 import asyncio
-from datetime import datetime
 import json
 import tempfile
 import unittest
 import zipfile
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -16,14 +16,14 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_pla
 
 import helpers  # noqa: F401 - aísla las pruebas de la configuración real
 from moodle_tasks import linked_content
+from moodle_tasks.assignment import read_assignment
+from moodle_tasks.config import Config
+from moodle_tasks.core import Assignment
 from moodle_tasks.document import MissingCoverFields, cover_values
 from moodle_tasks.document_model import CoverFields
 from moodle_tasks.downloads import download_attachment
 from moodle_tasks.errors import MoodleHTTPError
 from moodle_tasks.extract import extract_text
-from moodle_tasks.assignment import read_assignment
-from moodle_tasks.core import Assignment
-from moodle_tasks.config import Config
 from moodle_tasks.listing import course_name, deadline_display
 from moodle_tasks.profile import load_profile, remember_teacher, teacher_for
 from moodle_tasks.server import create_server, slim_schema

@@ -7,10 +7,9 @@ from pathlib import Path
 
 from playwright.sync_api import Page
 
-from .core import open_page
 from .config import Config
+from .core import open_page
 from .storage import atomic_write, user_config_dir
-
 
 TEXT_FIELDS = ("materia", "nombre_docente", "carrera", "curso", "anio",
                # Claves de versiones anteriores, que se siguen leyendo.
