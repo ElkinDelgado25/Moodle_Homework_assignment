@@ -155,4 +155,11 @@ uv run pytest -n auto
 
 `pytest -n auto` reparte las pruebas entre los núcleos del equipo (en uno de 16 hilos, ~20 s frente a ~100 s en serie). También funcionan sin dependencias de desarrollo con `uv run python -m unittest discover -s tests -v`, que es lo que usa la verificación de la instalación.
 
+La CI ejecuta la suite en Linux (Python 3.11 y 3.13), Windows y macOS. En Linux mide además la cobertura de líneas y falla si baja del mínimo de `fail_under` en `pyproject.toml` (88 %, el valor de diciembre de 2026):
+
+```bash
+uv run pytest -n auto --cov --cov-report=term
+uv run ruff check src tests scripts
+```
+
 Las pruebas incluyen descubrimiento de herramientas por `stdio`, un Moodle local simulado con el flujo completo (listar, leer, descargar, generar el entregable y subirlo con un solo inicio de sesión), una batería de entradas fuera de rango, la seguridad de rutas, la verificación de DOCX y PDF y la ocultación de credenciales.
