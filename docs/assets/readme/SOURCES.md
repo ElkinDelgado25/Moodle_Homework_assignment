@@ -1,6 +1,6 @@
 # Recursos visuales del README
 
-`header.svg` reproduce las letras y los colores del panel de `src/moodle_tasks/ui.py`. No incluye datos de cuentas. Los banners `*-section.svg` combinan los logos indicados abajo con el diseño del proyecto.
+`header.svg` reproduce las letras y los colores del panel de `src/moodle_tasks/ui.py`: el logo en degradado de grises y el acento azul. No incluye datos de cuentas. Los banners `*-section.svg` combinan los logos indicados abajo con el fondo, el texto y el gris secundario de esa misma paleta; cada logo conserva el color de su marca.
 
 Los logos identifican las plataformas; no implican afiliación ni respaldo al proyecto.
 
