@@ -38,9 +38,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('uv.lock') }}
       - name: Preparar Chromium
         run: uv run playwright install chromium
-      - name: Ejecutar la suite de pruebas
-        # En paralelo y con la salida capturada: el registro solo muestra las pruebas que fallan.
-        run: uv run pytest -n auto
+      - name: Ejecutar la suite de pruebas con cobertura
+        # En paralelo y con la salida capturada: el registro solo muestra las pruebas que fallan y los
+        # módulos sin cobertura completa. Falla si la cobertura baja de fail_under (pyproject.toml).
+        run: uv run pytest -n auto --cov --cov-report=term
 
   tests:
     name: Ubuntu 24.04 (Debian)
