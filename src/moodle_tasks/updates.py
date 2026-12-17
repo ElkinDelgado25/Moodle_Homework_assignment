@@ -23,6 +23,7 @@ from rich.prompt import Confirm
 
 from . import PYTHON_VERSION
 from .storage import atomic_write, user_config_dir
+from .ui import themed_console
 
 PROJECT_NAME = "moodle-homework-assignment"
 REPOSITORY = "ElkinDelgado25/Moodle_Homework_assignment"
@@ -226,17 +227,17 @@ def check_for_updates(*, force: bool = False) -> UpdateStatus:
 
 
 def show_update_notice(status: UpdateStatus, console: Console | None = None) -> None:
-    console = console or Console()
+    console = console or themed_console()
     if status.update_available and status.release:
         console.print(
-            f"[yellow]Hay una versión nueva: {status.installed_version} → {status.release.version}.[/yellow]"
+            f"[warning]Hay una versión nueva: {status.installed_version} → {status.release.version}.[/warning]"
         )
         console.print(f"Release: {status.release.url}")
         console.print("Actualiza con: [bold]mcp-moodle update[/bold]")
         if status.stale and status.error:
-            console.print("[dim]No se pudo renovar el aviso; se muestra la última consulta guardada.[/dim]")
+            console.print("[muted]No se pudo renovar el aviso; se muestra la última consulta guardada.[/muted]")
     elif status.error:
-        console.print("[dim]No se pudo comprobar si hay una release nueva; puedes continuar normalmente.[/dim]")
+        console.print("[muted]No se pudo comprobar si hay una release nueva; puedes continuar normalmente.[/muted]")
 
 
 def _run_git(root: Path, *arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -431,13 +432,13 @@ def _apply_release(release: Release, console: Console) -> None:
             ) from None
         raise
 
-    console.print(f"[green]Moodle MCP quedó actualizado a {release.version}.[/green]")
+    console.print(f"[accent]Moodle MCP quedó actualizado a {release.version}.[/accent]")
 
 
 def update_latest(*, release: Release | None = None, already_confirmed: bool = False,
                   console: Console | None = None) -> bool:
     """Actualiza a la última release estable. Con release no vuelve a consultar GitHub."""
-    console = console or Console()
+    console = console or themed_console()
     release = release or fetch_latest_release()
     current = installed_version()
     status = UpdateStatus(current, release)
@@ -460,11 +461,11 @@ def update_latest(*, release: Release | None = None, already_confirmed: bool = F
 
 def update_from_setup(console: Console | None = None) -> bool:
     """Buscar e instalar la release estable al abrir setup, sin otra confirmación."""
-    console = console or Console()
+    console = console or themed_console()
     try:
         return update_latest(already_confirmed=True, console=console)
     except UpdateError as error:
-        console.print(f"[yellow]No se actualizó: {error} La configuración continuará.[/yellow]")
+        console.print(f"[warning]No se actualizó: {error} La configuración continuará.[/warning]")
         return False
 
 
@@ -495,7 +496,7 @@ def continue_with_updated_setup(arguments: list[str]) -> None:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="mcp-moodle update", description=__doc__)
     parser.parse_args(argv)
-    console = Console()
+    console = themed_console()
     try:
         release = fetch_latest_release()
         if UpdateStatus(installed_version(), release).update_available:
@@ -507,7 +508,7 @@ def main(argv: list[str] | None = None) -> None:
             console.print(f"Moodle MCP ya está en la última release estable ({release.version}).")
             setup_main(["--skip-update", "--sync-only"])
     except UpdateError as error:
-        Console(stderr=True).print(f"[red]No se pudo actualizar Moodle MCP: {error}[/red]")
+        themed_console(stderr=True).print(f"[error]No se pudo actualizar Moodle MCP: {error}[/error]")
         raise SystemExit(1) from None
 
 
