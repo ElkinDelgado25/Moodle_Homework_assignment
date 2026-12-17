@@ -426,8 +426,9 @@ class AttachmentTextTests(unittest.TestCase):
             with zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as archive:
                 archive.writestr("word/document.xml", b"<w:t>a</w:t>" * 300_000)
             self.assertLess(bomb.stat().st_size, 64 * 1024)
+            reader = MagicMock(return_value="texto")
             with (patch("moodle_tasks.extract.MAX_UNPACKED_BYTES", 1024 * 1024),
-                  patch("moodle_tasks.extract._docx") as reader):
+                  patch.dict("moodle_tasks.extract.READERS", {".docx": reader})):
                 result = extract_text(bomb)
             self.assertEqual(result, {"text_error": "El archivo es demasiado grande para extraer su texto; ábrelo desde "
                                                     "su ruta."})
