@@ -74,7 +74,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(len(INSTRUCTIONS), 2900)  # Incluye material de estudio y la regla de foros y cuestionarios.
         for phrase in ("solo muestra una URL", "No explores archivos locales", "build_delivery_document",
                        "response_markdown", "Nunca se envía para calificar", "error del servidor",
-                       "list_course_materials", "última clase", "confirmed=true", "Nunca respondas cuestionarios"):
+                       "list_course_materials", "última clase", "confirmed=true", "confirmation_token", "Nunca respondas cuestionarios"):
             self.assertIn(phrase, INSTRUCTIONS)
 
     async def test_assignment_reference_rules(self):

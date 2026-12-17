@@ -4,7 +4,8 @@ import unittest
 from datetime import datetime
 
 import helpers  # noqa: F401 - aísla las pruebas de la configuración real
-from moodle_tasks.forums import already_posted, is_announcements, posts_from_nodes, reply_html
+from moodle_tasks.forums import (already_posted, author_id, confirmation_token, is_announcements, posts_from_nodes,
+                                 reply_html)
 from moodle_tasks.grades import assignment_progress, grade_items_from_rows, overview_from_rows
 from moodle_tasks.notifications import conversations_from_service, events_from_service, notifications_from_service
 from moodle_tasks.people import group_from_rows
@@ -91,9 +92,39 @@ class ForumTests(unittest.TestCase):
                          "<p>Hola &lt;profe&gt;</p><p>Gracias &amp; saludos</p>")
 
     def test_the_same_reply_is_not_posted_twice(self):
-        posts = [{"post_id": 1, "header": "", "content": "Hola profe\n\nGracias"}]
+        posts = [{"post_id": 1, "header": "", "content": "Hola profe\n\nGracias", "mine": True}]
         self.assertTrue(already_posted(posts, "Hola  profe\nGracias"))
         self.assertFalse(already_posted(posts, "Otra respuesta"))
+
+    def test_only_the_whole_text_of_an_own_post_counts_as_already_posted(self):
+        classmate = {"post_id": 1, "header": "", "content": "Gracias", "mine": False}
+        longer = {"post_id": 2, "header": "", "content": "Muchas gracias", "mine": True}
+        self.assertFalse(already_posted([classmate], "Gracias"))
+        # Antes bastaba con que un mensaje terminara igual: «Muchas gracias» bloqueaba «Gracias».
+        self.assertFalse(already_posted([longer], "gracias"))
+        # Sin autor conocido se compara igual: es preferible no publicar a publicar dos veces.
+        self.assertTrue(already_posted([{"post_id": 3, "header": "", "content": "Gracias"}], "gracias"))
+
+    def test_a_truncated_own_post_is_compared_by_its_beginning(self):
+        post = {"post_id": 1, "header": "", "content": "Primera parte de", "truncated": True, "mine": True}
+        self.assertTrue(already_posted([post], "Primera parte de un mensaje largo"))
+        self.assertFalse(already_posted([post], "Otra cosa"))
+
+    def test_posts_know_which_ones_the_student_wrote(self):
+        nodes = [{"id": "10", "header": "Tema de Ana", "author": f"{BASE}/user/view.php?id=9&course=7", "content": "Hola"},
+                 {"id": "11", "header": "Re: Tema", "author": f"{BASE}/user/view.php?id=5&course=7", "content": "Gracias"},
+                 {"id": "12", "header": "Re: Tema", "author": "", "content": "x" * 4_500}]
+        posts = posts_from_nodes(nodes, user_id=5)
+        self.assertEqual([post.get("mine") for post in posts], [False, True, None])
+        self.assertEqual((len(posts[2]["content"]), posts[2]["truncated"]), (4_000, True))
+        self.assertEqual([author_id(node["author"]) for node in nodes], [9, 5, None])
+
+    def test_the_confirmation_token_signs_the_discussion_the_parent_and_the_text(self):
+        token = confirmation_token(900, 501, "<p>Gracias</p>")
+        self.assertEqual(token, confirmation_token(900, 501, "<p>Gracias</p>"))
+        self.assertEqual(len({token, confirmation_token(901, 501, "<p>Gracias</p>"),
+                              confirmation_token(900, 502, "<p>Gracias</p>"),
+                              confirmation_token(900, 501, "<p>Gracias.</p>")}), 4)
 
 
 class GroupTests(unittest.TestCase):
