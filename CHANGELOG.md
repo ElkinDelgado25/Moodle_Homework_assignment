@@ -6,6 +6,10 @@ Los cambios importantes de cada versión de Moodle MCP. El formato sigue [Keep a
 
 ## [Sin publicar]
 
+## [0.7.0] - 2026-12-16
+
+Cambia el catálogo MCP: una herramienta reemplaza a dos de la 0.6.0. Un agente que las llamaba por su nombre debe usar `check_upload_availability`.
+
 ### Cambiado
 
 - `check_upload_availability` reemplaza a `check_assignment_upload_availability` y `list_overdue_upload_availability`: con `assignment_id` o `url` revisa esa tarea; sin argumentos, todas las vencidas.
@@ -17,7 +21,7 @@ Los cambios importantes de cada versión de Moodle MCP. El formato sigue [Keep a
 
 ### Mantenimiento
 
-- La CI mide la cobertura con `pytest-cov` (88,7 % de líneas) y falla si baja del 88 %.
+- La CI mide la cobertura con `pytest-cov` (89 % de líneas) y falla si baja del 88 %.
 - La suite de pruebas también se ejecuta en Windows y macOS, no solo la instalación.
 - Ruff ordena los imports (regla `I`).
 - Los títulos de Dependabot ya no repiten «(deps)».
@@ -156,6 +160,8 @@ Primera release desde la 0.4.4: reúne los cambios de 0.4.5, 0.4.6 y 0.5.0, que 
 
 Primera versión pública: consulta de tareas, fechas y estados, inicio de sesión con Microsoft, descarga de anexos, lectura de enlaces y servidor MCP.
 
+[Sin publicar]: https://github.com/ElkinDelgado25/Moodle_Homework_assignment/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/ElkinDelgado25/Moodle_Homework_assignment/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/ElkinDelgado25/Moodle_Homework_assignment/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/ElkinDelgado25/Moodle_Homework_assignment/compare/v0.4.4...v0.5.1
 [0.5.0]: https://github.com/ElkinDelgado25/Moodle_Homework_assignment/commit/92ef20f
