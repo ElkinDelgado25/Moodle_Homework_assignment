@@ -50,7 +50,7 @@ Los requisitos del navegador se basan en la [documentación oficial de Playwrigh
 
 ## Elige tu sistema
 
-La unica instalacion soportada consiste en clonar este repositorio con Git. Consulta [INSTALL.md](docs/INSTALL.md).
+La única instalación soportada consiste en clonar este repositorio con Git. Consulta [INSTALL.md](docs/INSTALL.md).
 
 <table>
   <tr>
@@ -86,7 +86,7 @@ powershell -ExecutionPolicy Bypass -File .\INSTALAR-WINDOWS.ps1
 
 El instalador prepara `uv`, deja `mcp-moodle` en el PATH, descarga Chromium y abre el asistente para configurar Moodle y conectar un agente. Cierra las terminales que ya estaban abiertas y abre una nueva para usar el comando desde cualquier carpeta.
 
-### Configurar otra cuenta o mas agentes
+### Configurar otra cuenta o más agentes
 
 ```powershell
 mcp-moodle setup
@@ -121,9 +121,9 @@ El asistente permite cambiar las credenciales o conectar otro agente.
    bash ./INSTALAR-DEBIAN.sh
    ```
 
-El instalador muestra tres secciones con Rich y tiempos estimados. Deja `mcp-moodle` en el PATH, pregunta antes de instalar las bibliotecas de Chromium y solicita la contrasena de `sudo` una sola vez si aceptas. Abre una terminal nueva para usar el comando desde cualquier carpeta.
+El instalador muestra tres secciones con Rich y tiempos estimados. Deja `mcp-moodle` en el PATH, pregunta antes de instalar las bibliotecas de Chromium y solicita la contraseña de `sudo` una sola vez si aceptas. Abre una terminal nueva para usar el comando desde cualquier carpeta.
 
-Para configurar otra cuenta o conectar mas agentes:
+Para configurar otra cuenta o conectar más agentes:
 
 ```bash
 mcp-moodle setup
@@ -155,9 +155,9 @@ mcp-moodle setup
    bash ./INSTALAR-ARCH.sh
    ```
 
-El instalador prepara `uv`, deja `mcp-moodle` en el PATH, instala el paquete `chromium` y abre el asistente de Moodle. Puede pedir la contrasena de `sudo`. Abre una terminal nueva para usar el comando desde cualquier carpeta.
+El instalador prepara `uv`, deja `mcp-moodle` en el PATH, instala el paquete `chromium` y abre el asistente de Moodle. Puede pedir la contraseña de `sudo`. Abre una terminal nueva para usar el comando desde cualquier carpeta.
 
-Para configurar otra cuenta o conectar mas agentes:
+Para configurar otra cuenta o conectar más agentes:
 
 ```bash
 mcp-moodle setup
@@ -191,7 +191,7 @@ mcp-moodle setup
 
 El instalador prepara `uv`, deja `mcp-moodle` en el PATH y abre el asistente. Usa una terminal nativa de tu Mac; `uv` y Playwright descargan Python y Chromium para su arquitectura. El asistente guarda la cuenta en `~/Library/Application Support/moodle-homework-assignment/`. Abre una terminal nueva para usar el comando desde cualquier carpeta.
 
-Para configurar otra cuenta o conectar mas agentes:
+Para configurar otra cuenta o conectar más agentes:
 
 ```bash
 mcp-moodle setup
@@ -205,20 +205,20 @@ mcp-moodle setup
 
 ## Opciones extras
 
-Despues de instalar, abre una terminal nueva y usa estos comandos desde cualquier carpeta:
+Después de instalar, abre una terminal nueva y usa estos comandos desde cualquier carpeta:
 
-| Opcion | Comando |
+| Opción | Comando |
 | --- | --- |
 | Ver el estado de la cuenta | `mcp-moodle status` |
 | Buscar e instalar una release estable | `mcp-moodle update` |
 | Actualizar a la última release, configurar la cuenta y sincronizar agentes | `mcp-moodle setup` |
 | Actualizar y sincronizar agentes sin preguntas de cuenta | `mcp-moodle setup --sync-only` |
-| Consultar las proximas tareas pendientes | `mcp-moodle tasks` |
+| Consultar las próximas tareas pendientes | `mcp-moodle tasks` |
 | Consultar tareas vencidas | `mcp-moodle tasks --mode overdue` |
 | Revisar todas las materias | `mcp-moodle tasks --mode all` |
-| Abrir de nuevo el panel de configuracion | `mcp-moodle run` |
+| Abrir de nuevo el panel de configuración | `mcp-moodle run` |
 
-Para integrar Moodle con Codex, Claude, Cursor, Antigravity o Copilot, usa el asistente con `setup`. Cursor tambien detecta la configuracion incluida en [.cursor/mcp.json](.cursor/mcp.json) al abrir este repositorio. Los comandos manuales y las herramientas MCP estan explicados en [MCP.md](docs/MCP.md).
+Para integrar Moodle con Codex, Claude, Cursor, Antigravity o Copilot, usa el asistente con `setup`. Cursor también detecta la configuración incluida en [.cursor/mcp.json](.cursor/mcp.json) al abrir este repositorio. Los comandos manuales y las herramientas MCP están explicados en [MCP.md](docs/MCP.md).
 
 `setup` instala automáticamente una release estable más nueva y continúa con el código actualizado. Al conectar un agente, sincroniza también los agentes instalados y las conexiones existentes de Moodle, conservando la cuenta de cada conexión y las otras entradas MCP. Usa `--skip-update` para configurar sin buscar releases. Recarga el MCP en los clientes abiertos al terminar.
 
