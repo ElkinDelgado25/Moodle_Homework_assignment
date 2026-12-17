@@ -59,7 +59,7 @@ Cada herramienta abre su propio navegador, pero reutiliza la sesión: las cookie
 
 Los enlaces `pluginfile.php` requieren una sesión de Moodle: un `curl` sin cookies puede recibir una página de acceso con HTTP 200 aunque el nombre termine en `.pdf`. La herramienta de descarga sigue solo redirecciones del mismo Moodle, renueva una sesión vencida una vez y no guarda HTML ni un PDF sin firma `%PDF-`. Los nombres se limpian (sin separadores, controles bidi ni nombres reservados de Windows) y se acortan a 200 bytes.
 
-`description_found=false` indica que Moodle no expuso una descripción visible; no demuestra que la actividad carezca de consigna. Una descripción que solo contiene una URL se lee como instrucciones alojadas en ese enlace. Las páginas externas se leen sin JavaScript ni cookies, solo en direcciones públicas, con un máximo de 2 MB y seis redirecciones.
+`description_found=false` indica que Moodle no expuso una descripción visible; no demuestra que la actividad carezca de consigna. Una descripción que solo contiene una URL se lee como instrucciones alojadas en ese enlace. Las páginas externas se leen sin JavaScript ni cookies, solo en direcciones públicas, con un máximo de 2 MB y seis redirecciones. Riesgo conocido: la dirección se comprueba resolviendo el nombre en Python y el navegador lo vuelve a resolver al pedir la página, así que un DNS malicioso podría cambiar la respuesta entre las dos consultas (*DNS rebinding*). El alcance es bajo: sin cookies ni JavaScript, solo se lee el texto de una página HTML o de texto plano.
 
 El texto de los anexos se extrae de archivos de hasta 30 MB; un DOCX o PPTX, además, no puede ocupar más de 200 MB descomprimido, para que un archivo comprimido de forma maliciosa no agote la memoria.
 
