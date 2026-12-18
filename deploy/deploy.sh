@@ -60,7 +60,7 @@ rsync -az --delete \
   --exclude 'dist/' --exclude 'build/' --exclude '*.egg-info/' --exclude 'node_modules/' \
   --exclude '/output/' --exclude '/private/' --exclude '.moodle-*' --exclude 'playwright/.auth/' \
   --exclude 'credentials*.env' --exclude 'document_profile*.json' \
-  --exclude '*.docx' --exclude '*.pdf' --exclude '*.log' \
+  --exclude '/*.docx' --exclude '/*.pdf' --exclude '/*.log' \
   --exclude '/tests/' --exclude '/docs/' --exclude '/examples/' --exclude '/scripts/' \
   --exclude 'deploy/aws/' --exclude 'deploy/.env' \
   "$RAIZ/" "${SSH_USER}@$IP:$REMOTE_DIR/"
@@ -85,8 +85,12 @@ umask 077
 echo "deploy/.env creado con un secreto nuevo."
 REMOTO
 
-echo "==> Construyendo y levantando contenedores"
-"${SSH[@]}" "cd $REMOTE_DIR/deploy && docker compose up -d --build"
+# Commit que se despliega; con cambios sin commitear se marca -dirty. Se expone en GET /version.
+GIT_SHA="$(git -C "$RAIZ" rev-parse HEAD)"
+if [ -n "$(git -C "$RAIZ" status --porcelain)" ]; then GIT_SHA="$GIT_SHA-dirty"; fi
+
+echo "==> Construyendo y levantando contenedores (commit $GIT_SHA)"
+"${SSH[@]}" "cd $REMOTE_DIR/deploy && GIT_SHA=$GIT_SHA docker compose up -d --build"
 
 echo "==> Esperando https://$HOST/healthz (el primer certificado tarda unos segundos)"
 ok=0
@@ -97,6 +101,13 @@ done
 if [ "$ok" -ne 1 ]; then
   echo "El servicio no respondio. Revisa: ssh -i $SSH_KEY ${SSH_USER}@$IP 'cd $REMOTE_DIR/deploy && docker compose logs --tail=100'" >&2
   exit 1
+fi
+
+DESPLEGADO="$(curl -fsS --max-time 10 --resolve "$HOST:443:$IP" "https://$HOST/version" 2>/dev/null \
+  | sed -n 's/.*"commit" *: *"\([^"]*\)".*/\1/p' || true)"
+echo "Commit desplegado: ${DESPLEGADO:-no disponible}"
+if [ "$DESPLEGADO" != "$GIT_SHA" ]; then
+  echo "AVISO: el commit desplegado (${DESPLEGADO:-ninguno}) no coincide con el esperado ($GIT_SHA)." >&2
 fi
 
 echo
