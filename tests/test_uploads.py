@@ -3,6 +3,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import sync_playwright
@@ -11,6 +12,7 @@ from helpers import make_docx, make_pdf
 from moodle_tasks.assignment import forbids_upload
 from moodle_tasks.availability import check_upload_availability
 from moodle_tasks.config import Config
+from moodle_tasks.errors import MoodleHTTPError
 from moodle_tasks.uploads import moodle_name, upload_files
 
 
@@ -60,6 +62,26 @@ class AssignmentUploadTests(unittest.TestCase):
         self.state["has_filemanager"] = False
         self.assertIsNone(check_upload_availability(self.page, self.config, 1)["upload_available"])
         self.assertEqual(self.state["posts"], [])
+
+    def test_check_upload_availability_permission_denied_on_form(self):
+        def deny(page, url, config):
+            page.set_content('<main>error/nopermission</main>')
+            raise MoodleHTTPError(404, url)
+
+        with patch("moodle_tasks.availability.open_authenticated_page", side_effect=deny):
+            result = check_upload_availability(self.page, self.config, 1)
+        self.assertIs(result["upload_available"], False)
+        self.assertIn("deniega", result["reason"])
+        self.assertEqual(self.state["posts"], [])
+
+    def test_check_upload_availability_other_404_remains_an_error(self):
+        def not_found(page, url, config):
+            page.set_content('<main>Page not found</main>')
+            raise MoodleHTTPError(404, url)
+
+        with patch("moodle_tasks.availability.open_authenticated_page", side_effect=not_found):
+            with self.assertRaises(MoodleHTTPError):
+                check_upload_availability(self.page, self.config, 1)
 
     def respond(self, route):
         request = route.request

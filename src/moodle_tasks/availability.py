@@ -5,6 +5,7 @@ from playwright.sync_api import Page
 from .assignment import read_assignment
 from .auth import open_authenticated_page
 from .config import Config
+from .errors import MoodleHTTPError
 from .uploads import CLOSED, _add_control, _is_save_control, _limit, _wait_for_filemanager_ready
 
 
@@ -22,7 +23,15 @@ def check_upload_availability(page: Page, config: Config, assignment_id: int) ->
     if CLOSED.search(text):
         return {**result, "upload_available": False, "reason": "Moodle indica que la actividad está cerrada para entregas."}
 
-    open_authenticated_page(page, f"{url}&action=editsubmission", config)
+    try:
+        open_authenticated_page(page, f"{url}&action=editsubmission", config)
+    except MoodleHTTPError as error:
+        region = page.locator("#region-main, main").first
+        error_text = region.inner_text() if region.count() else ""
+        if error.status in (403, 404) and "error/nopermission" in error_text.lower():
+            return {**result, "upload_available": False,
+                    "reason": "Moodle deniega el acceso al formulario de entrega para esta cuenta."}
+        raise
     managers = page.locator(".filemanager")
     if not managers.count():
         region = page.locator("#region-main, main").first
