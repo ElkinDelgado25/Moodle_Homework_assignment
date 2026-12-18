@@ -1,0 +1,23 @@
+# Caddy: HTTPS automatico (Let's Encrypt; si falla, Caddy prueba ZeroSSL por su cuenta).
+# PUBLIC_HOST es del tipo 3-85-1-2.sslip.io (sslip.io resuelve ese nombre a la IP 3.85.1.2).
+{$PUBLIC_HOST} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# Compresion solo fuera de /mcp: comprimir el flujo SSE lo bufferiza.
+	@compressible not path /mcp /mcp/*
+	encode @compressible zstd gzip
+
+	reverse_proxy app:8000 {
+		# Sin buffer: el transporte Streamable HTTP/SSE necesita enviar cada evento al instante.
+		flush_interval -1
+		transport http {
+			dial_timeout 10s
+		}
+	}
+}

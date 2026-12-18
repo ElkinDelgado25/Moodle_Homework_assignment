@@ -1,0 +1,64 @@
+# Pila de produccion: aplicacion MCP + Caddy (HTTPS automatico).
+# Se ejecuta en el servidor desde /opt/moodle-mcp/deploy con: docker compose up -d --build
+# Las variables salen de deploy/.env (ver .env.example).
+name: moodle-mcp
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: moodle-mcp:latest
+    restart: unless-stopped
+    environment:
+      MOODLE_URL: ${MOODLE_URL:?define MOODLE_URL en deploy/.env}
+      MOODLE_PUBLIC_URL: ${MOODLE_PUBLIC_URL:?define MOODLE_PUBLIC_URL en deploy/.env}
+      MOODLE_SERVER_SECRET_KEY: ${MOODLE_SERVER_SECRET_KEY:?define MOODLE_SERVER_SECRET_KEY en deploy/.env}
+      MOODLE_DATA_DIR: ${MOODLE_DATA_DIR:-/data}
+    volumes:
+      - moodle-data:/data
+    # Chromium necesita memoria compartida: el /dev/shm por defecto de Docker (64 MB) lo hace fallar.
+    shm_size: "1gb"
+    # t3.medium = 4 GB de RAM (+2 GB de swap): se deja margen para el sistema y Caddy.
+    mem_limit: 2500m
+    memswap_limit: 3g
+    cpus: 1.8
+    pids_limit: 512
+    # Solo Caddy lo alcanza (red interna de compose); no se publica el puerto 8000.
+    expose:
+      - "8000"
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?define PUBLIC_HOST en deploy/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  moodle-data:
+  caddy-data:
+  caddy-config:
