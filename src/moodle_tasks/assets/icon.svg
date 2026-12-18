@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Birrete de graduación">
+  <rect width="512" height="512" rx="112" fill="#F98012"/>
+  <!-- Base del birrete (la copa bajo el tablero) -->
+  <path d="M146 254v94c0 30 50 58 110 58s110-28 110-58v-94l-110 56z" fill="#FFFFFF" fill-opacity=".88"/>
+  <!-- Tablero en rombo -->
+  <path d="M256 104 56 204l200 100 200-100z" fill="#FFFFFF"/>
+  <!-- Borla -->
+  <path d="M420 224v104" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" fill="none"/>
+  <circle cx="420" cy="342" r="22" fill="#FFFFFF"/>
+  <!-- Destello de IA -->
+  <path d="M388 70c4 28 14 38 42 42-28 4-38 14-42 42-4-28-14-38-42-42 28-4 38-14 42-42z" fill="#FFFFFF"/>
+</svg>
