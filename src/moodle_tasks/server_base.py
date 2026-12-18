@@ -19,7 +19,7 @@ from pydantic import Field, ValidationError
 
 from . import session
 from .auth import open_authenticated_page
-from .config import config_values, load_config
+from .config import Config, config_values, load_config
 from .core import Assignment
 from .document_model import DeliveryDocument
 from .errors import SERVER_ERROR_MESSAGE, MoodleAuthenticationError, MoodleHTTPError, redact_credentials
@@ -242,8 +242,14 @@ class ToolsBase:
     la respuesta MCP con su error_code y su registro de duración.
     """
 
-    def __init__(self, env_file: Path):
+    def __init__(self, env_file: Path | None = None, *, config: Config | None = None, user_root: Path | None = None):
+        """env_file: modo local, la configuración se lee del disco en cada llamada. config: modo remoto, la cuenta de un
+        usuario ya resuelta (nunca se lee credentials.env ni el entorno). user_root: carpeta base de ese usuario."""
+        if env_file is None and config is None:
+            raise ValueError("Indica env_file o config.")
         self.env_file = env_file
+        self.fixed_config = config
+        self.user_root = user_root
         # Una sola operación de Moodle a la vez: las llamadas en paralelo no abren varios navegadores ni varios
         # inicios de sesión.
         self.moodle_lock = asyncio.Lock()
@@ -262,9 +268,11 @@ class ToolsBase:
     # ------------------------------------------------------------- comunes
 
     def config(self):
-        return load_config(self.env_file)
+        return self.fixed_config or load_config(self.env_file)
 
     def safe_error(self, error: object) -> str:
+        if self.fixed_config is not None:
+            return redact_credentials(error, (self.fixed_config.username, self.fixed_config.password))
         try:
             # El contenido (no solo la fecha) decide si hay que releer las credenciales.
             stamp = (str(self.env_file), hashlib.sha256(Path(self.env_file).read_bytes()).hexdigest())
@@ -312,6 +320,9 @@ class ToolsBase:
     # ------------------------------------------------------------- configuración
 
     def configuration_status(self) -> dict[str, Any]:
+        if self.fixed_config is not None:
+            # Modo remoto: la cuenta existe porque el usuario inició sesión; no hay variables locales que revisar.
+            return {"configured": True, "missing_variables": []}
         values = config_values(self.env_file)
         missing = [name for name in ("MOODLE_URL", "MOODLE_USERNAME", "MOODLE_PASSWORD")
                    if not (values.get(name) or "").strip()]
