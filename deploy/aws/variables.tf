@@ -38,6 +38,17 @@ variable "github_repository" {
   default     = "ElkinDelgado25/Moodle_Homework_assignment"
 }
 
+variable "github_subject_prefix" {
+  description = <<-EOT
+    Prefijo del claim sub del token OIDC de GitHub. Los repositorios con "sujeto inmutable" lo emiten con
+    los IDs numericos (repo:propietario@ID/nombre@ID), que no se pueden suplantar renombrando cuentas.
+    Se consulta con: gh api repos/<propietario>/<nombre>/actions/oidc/customization/sub (sub_claim_prefix).
+    Vacio = formato clasico "repo:<github_repository>".
+  EOT
+  type        = string
+  default     = "repo:ElkinDelgado25@217695428/Moodle_Homework_assignment@1400019495"
+}
+
 variable "github_branch" {
   description = "Rama de GitHub desde la que se permite desplegar."
   type        = string

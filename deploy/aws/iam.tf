@@ -1,3 +1,7 @@
+locals {
+  github_sub = var.github_subject_prefix != "" ? var.github_subject_prefix : "repo:${var.github_repository}"
+}
+
 # --- Rol de la EC2: permite que AWS Systems Manager (SSM) ejecute comandos en la instancia ---
 
 data "aws_iam_policy_document" "ec2_assume" {
@@ -56,8 +60,8 @@ data "aws_iam_policy_document" "github_assume" {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
       values = [
-        "repo:${var.github_repository}:ref:refs/heads/${var.github_branch}",
-        "repo:${var.github_repository}:environment:${var.github_environment}",
+        "${local.github_sub}:ref:refs/heads/${var.github_branch}",
+        "${local.github_sub}:environment:${var.github_environment}",
       ]
     }
   }
