@@ -62,3 +62,10 @@ volumes:
   moodle-data:
   caddy-data:
   caddy-config:
+
+networks:
+  default:
+    driver_opts:
+      # La ruta de AWS al Moodle de la ULEAM descarta paquetes de 1500 bytes sin avisar (agujero negro de PMTU):
+      # el ClientHello TLS de Chromium (~1,8 KB) nunca llega y el acceso se cuelga. Con 1400 los segmentos caben.
+      com.docker.network.driver.mtu: "1400"
