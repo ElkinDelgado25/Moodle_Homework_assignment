@@ -1,0 +1,205 @@
+"""Servidor MCP remoto (Streamable HTTP) con OAuth propio y una cuenta de Moodle por usuario.
+
+Lo arranca `mcp-moodle serve --http`. Cada llamada a una herramienta trae un bearer: de él sale el usuario de Moodle
+(el `sub` del token) y con él se resuelve su propia MoodleTools, con su configuración, su candado, sus cachés y su
+Chromium. Nada se lee de credentials.env ni del entorno del servidor, salvo MOODLE_URL (la misma para todos).
+"""
+
+import asyncio
+import logging
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
+from mcp.shared.auth import ProtectedResourceMetadata
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse, PlainTextResponse, Response
+
+from .auth import login
+from .config import Config
+from .paths import protect_credentials
+from .remote_auth import LoginFlow, MoodleOAuthProvider, RateLimiter
+from .remote_store import RemoteStore, SecretKeyError, normalize_user, user_folder
+from .server import MoodleServer, MoodleTools, create_server
+from .session import moodle_page
+
+logger = logging.getLogger("moodle_tasks.remote")
+
+MCP_PATH = "/mcp"
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]", "::1")
+
+
+class RemoteConfigError(RuntimeError):
+    """Falta o está mal una variable del modo remoto."""
+
+
+@dataclass(frozen=True)
+class RemoteSettings:
+    moodle_url: str
+    public_url: str
+    secret: str
+    data_dir: Path
+
+    @classmethod
+    def from_values(cls, values: Mapping[str, str | None]) -> "RemoteSettings":
+        def need(name: str, hint: str) -> str:
+            value = (values.get(name) or "").strip()
+            if not value:
+                raise RemoteConfigError(f"Falta {name}: {hint}")
+            return value
+
+        moodle_url = need("MOODLE_URL", "la dirección del Moodle de la universidad.").rstrip("/")
+        public_url = need("MOODLE_PUBLIC_URL", "la URL pública del servidor, p. ej. https://mcp.ejemplo.com.").rstrip("/")
+        parts = urlsplit(public_url)
+        if parts.scheme not in ("http", "https") or not parts.hostname or parts.path or parts.query or parts.fragment:
+            raise RemoteConfigError("MOODLE_PUBLIC_URL debe ser solo el origen, como https://mcp.ejemplo.com (sin ruta).")
+        if parts.scheme == "http" and parts.hostname not in LOCAL_HOSTS:
+            raise RemoteConfigError("MOODLE_PUBLIC_URL debe ser https salvo en localhost.")
+        data_dir = Path(need("MOODLE_DATA_DIR", "la carpeta persistente del servidor (p. ej. /data).")).expanduser()
+        secret = (values.get("MOODLE_SERVER_SECRET_KEY") or "").strip()
+        if not secret:
+            raise RemoteConfigError("Falta MOODLE_SERVER_SECRET_KEY: es el secreto con el que el servidor cifra las "
+                                    "contraseñas y firma los formularios (python -c \"import secrets; "
+                                    "print(secrets.token_urlsafe(48))\").")
+        return cls(moodle_url, public_url, secret, data_dir)
+
+
+class UserRegistry:
+    """MoodleTools por usuario, creada la primera vez que ese usuario llama a una herramienta."""
+
+    def __init__(self, store: RemoteStore, moodle_url: str, data_dir: Path):
+        self.store = store
+        self.moodle_url = moodle_url
+        self.data_dir = data_dir
+        self._tools: dict[str, MoodleTools] = {}
+
+    def user_root(self, user_id: str) -> Path:
+        """Carpeta base del usuario: sus cookies de sesión y, más adelante, sus archivos."""
+        return self.data_dir / "users" / user_folder(user_id)
+
+    def config_for(self, user_id: str) -> Config | None:
+        account = self.store.get_user(user_id)
+        if account is None:
+            return None
+        username, password = account
+        return Config(self.moodle_url, username, password, True, session_dir=self.user_root(user_id) / "sessions")
+
+    def tools_for(self, user_id: str) -> MoodleTools:
+        tools = self._tools.get(user_id)
+        if tools is None:
+            config = self.config_for(user_id)
+            if config is None:
+                raise PermissionError("La cuenta de Moodle de esta sesión ya no está conectada. Vuelve a conectarla.")
+            root = self.user_root(user_id)
+            root.mkdir(parents=True, exist_ok=True, mode=0o700)
+            tools = self._tools[user_id] = MoodleTools(config=config, user_root=root)
+        return tools
+
+    def current(self) -> MoodleTools:
+        """Herramientas del usuario del bearer de la petición en curso."""
+        token = get_access_token()
+        if token is None or not token.subject:
+            raise PermissionError("Petición sin sesión: conecta tu cuenta de Moodle desde el conector.")
+        return self.tools_for(token.subject)
+
+    def forget(self, user_id: str) -> None:
+        """Descarta la instancia (y su Chromium): la próxima llamada usa la cuenta guardada ahora."""
+        tools = self._tools.pop(user_id, None)
+        if tools is not None:
+            tools.close()
+
+    def close_all(self) -> None:
+        for user_id in list(self._tools):
+            self.forget(user_id)
+
+
+class CurrentUserTools:
+    """Se pasa a register(server, tools) en lugar de una MoodleTools: cada atributo sale del usuario de la llamada."""
+
+    def __init__(self, registry: UserRegistry):
+        self._registry = registry
+
+    def __getattr__(self, name: str):
+        return getattr(self._registry.current(), name)
+
+
+@dataclass
+class RemoteApp:
+    app: Starlette
+    server: MoodleServer
+    store: RemoteStore
+    registry: UserRegistry
+    provider: MoodleOAuthProvider
+    login: LoginFlow
+
+
+def build_app(settings: RemoteSettings, host: str = "127.0.0.1", limiter: RateLimiter | None = None) -> RemoteApp:
+    try:
+        store = RemoteStore(settings.data_dir, settings.secret)
+    except SecretKeyError as error:
+        raise RemoteConfigError(str(error)) from None
+    # Ni subidas ni descargas pueden tocar la base de datos ni los datos de otros usuarios.
+    protect_credentials(settings.data_dir)
+    registry = UserRegistry(store, settings.moodle_url, settings.data_dir)
+    resource_url = settings.public_url + MCP_PATH
+    provider = MoodleOAuthProvider(store, settings.public_url, resource_url)
+
+    def close() -> None:
+        registry.close_all()
+        store.close()
+
+    server = create_server(
+        tools=CurrentUserTools(registry), close=close, auth_server_provider=provider,
+        auth=AuthSettings(
+            issuer_url=settings.public_url, resource_server_url=resource_url,
+            client_registration_options=ClientRegistrationOptions(enabled=True),
+            revocation_options=RevocationOptions(enabled=True), validate_token_resource=False),
+    )
+
+    def verify(username: str, password: str) -> None:
+        """Inicia sesión en Moodle desde cero con esas credenciales; MoodleAuthenticationError si las rechaza."""
+        config = Config(settings.moodle_url, username, password, True,
+                        session_dir=registry.user_root(normalize_user(username)) / "sessions")
+        with moodle_page(config, fresh=True) as (_, page):
+            login(page, config)
+
+    flow = LoginFlow(provider, verify, on_login=lambda user_id: asyncio.to_thread(registry.forget, user_id), limiter=limiter)
+    auth = server.settings.auth
+    assert auth is not None and auth.resource_server_url is not None
+    metadata = ProtectedResourceMetadata(resource=auth.resource_server_url, authorization_servers=[auth.issuer_url])
+
+    @server.custom_route("/healthz", methods=["GET"])
+    async def healthz(_request: Request) -> Response:
+        return PlainTextResponse("ok", headers={"Cache-Control": "no-store"})
+
+    @server.custom_route("/login", methods=["GET"])
+    async def login_form(request: Request) -> Response:
+        return await flow.get(request)
+
+    @server.custom_route("/login", methods=["POST"])
+    async def login_submit(request: Request) -> Response:
+        return await flow.post(request)
+
+    @server.custom_route("/.well-known/oauth-protected-resource", methods=["GET"])
+    async def protected_resource(_request: Request) -> Response:
+        # El SDK solo publica la ruta con el sufijo /mcp; algunos clientes piden primero la de la raíz.
+        return JSONResponse(metadata.model_dump(mode="json", exclude_none=True),
+                            headers={"Access-Control-Allow-Origin": "*"})
+
+    # Sin sesiones en el servidor: cada petición HTTP se autentica por sí sola con su bearer, así un reinicio o un
+    # despliegue nuevo no deja a nadie con "sesión no encontrada" y el usuario de la llamada es siempre el del token.
+    app = server.streamable_http_app(stateless_http=True, host=host)
+    return RemoteApp(app, server, store, registry, provider, flow)
+
+
+def serve_http(values: Mapping[str, str | None], host: str, port: int) -> None:
+    import uvicorn
+
+    settings = RemoteSettings.from_values(values)
+    remote = build_app(settings, host)
+    logger.info("Moodle MCP remoto en %s (MCP: %s%s)", settings.public_url, settings.public_url, MCP_PATH)
+    uvicorn.run(remote.app, host=host, port=port, log_level="info")

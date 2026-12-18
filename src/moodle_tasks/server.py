@@ -7,6 +7,7 @@ y esquemas.
 
 import argparse
 import asyncio
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -85,22 +86,31 @@ def publish_schemas(server: MCPServer) -> None:
         tool.fn_metadata.output_schema = schema
 
 
-def create_server(env_file: Path = ENV_FILE) -> MCPServer:
-    """Publica las herramientas de MoodleTools con sus anotaciones, descripciones y esquemas."""
-    # Las rutas protegidas ya cubren la carpeta de configuración predeterminada; un --env-file
-    # propio (p. ej. el de setup --config-dir) también debe quedar fuera de subidas y descargas.
-    protect_credentials(env_file)
-    tools = MoodleTools(env_file)
+def create_server(env_file: Path = ENV_FILE, *, tools: Any = None, close: Callable[[], None] | None = None,
+                  **server_options: Any) -> MoodleServer:
+    """Publica las herramientas de MoodleTools con sus anotaciones, descripciones y esquemas.
+
+    Sin tools es el modo local (stdio): una sola MoodleTools con la cuenta de env_file. El modo remoto pasa en tools
+    un proxy que resuelve la MoodleTools del usuario de cada llamada, en close el cierre de todas y en server_options
+    la autenticación OAuth del SDK.
+    """
+    if tools is None:
+        # Las rutas protegidas ya cubren la carpeta de configuración predeterminada; un --env-file
+        # propio (p. ej. el de setup --config-dir) también debe quedar fuera de subidas y descargas.
+        protect_credentials(env_file)
+        tools = MoodleTools(env_file)
+        close = tools.close
 
     @asynccontextmanager
     async def lifespan(_server: MCPServer):
         try:
             yield {}
         finally:
-            # Al cerrarse el cliente no quedan procesos de Chromium huérfanos.
-            await asyncio.to_thread(tools.close)
+            # Al cerrarse el cliente (o el servidor remoto) no quedan procesos de Chromium huérfanos.
+            if close is not None:
+                await asyncio.to_thread(close)
 
-    server = MoodleServer("moodle", instructions=INSTRUCTIONS, lifespan=lifespan)
+    server = MoodleServer("moodle", instructions=INSTRUCTIONS, lifespan=lifespan, **server_options)
 
     @server.tool(title="Estado de la configuración", annotations=LOCAL_READONLY, structured_output=True)
     def configuration_status() -> Result:
@@ -124,10 +134,22 @@ def main(argv: list[str] | None = None) -> None:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--env-file", type=Path, default=ENV_FILE, help="Ruta al .env con la configuración de Moodle")
+    parser.add_argument("--http", action="store_true",
+                        help="Servidor remoto (Streamable HTTP con OAuth, una cuenta por usuario) en lugar de stdio")
+    parser.add_argument("--host", default="127.0.0.1", help="Con --http: dirección donde escucha (0.0.0.0 en la VPS)")
+    parser.add_argument("--port", type=int, default=8000, help="Con --http: puerto donde escucha")
     args = parser.parse_args(argv)
     env_file = args.env_file.resolve()
     # Sentry sale del mismo archivo que usa el servidor, no del que haya por defecto.
     initialize_sentry(config_values(env_file))
+    if args.http:
+        from .remote import RemoteConfigError, serve_http
+
+        try:
+            serve_http(config_values(env_file), args.host, args.port)
+        except RemoteConfigError as error:
+            raise SystemExit(f"Error de configuración del servidor remoto: {error}") from None
+        return
     create_server(env_file).run(transport="stdio")
 
 
