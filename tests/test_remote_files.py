@@ -1,14 +1,22 @@
 """Archivos del modo remoto: aislamiento por usuario, enlaces de descarga firmados y limpieza."""
 
+import mimetypes
 import os
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 from urllib.parse import urlsplit
 
 import helpers  # noqa: F401 - aísla las pruebas de la configuración real
 from fake_moodle import FakeMoodle
-from moodle_tasks.remote_files import FILE_MAX_AGE_SECONDS, cleanup_all, content_disposition, resolve_download
+from moodle_tasks.remote_files import (
+    FILE_MAX_AGE_SECONDS,
+    cleanup_all,
+    content_disposition,
+    media_type,
+    resolve_download,
+)
 from moodle_tasks.remote_store import user_folder
 from test_remote import RemoteTestCase, rpc_result, tool_payload
 
@@ -102,6 +110,7 @@ class IsolationTests(RemoteFilesTestCase):
         self.assertEqual(ok["destination_directory"], "mis-anexos")
         self.assertTrue((self.user_root / "mis-anexos" / "guia.pdf").is_file())
 
+    @unittest.skipIf(os.name == "nt", "Crear enlaces simbólicos requiere privilegios en Windows")
     def test_a_symlink_cannot_leave_the_folder(self):
         secret = self.root / "secreto.pdf"
         secret.write_bytes(b"%PDF-1.4 secreto")
@@ -190,6 +199,7 @@ class DownloadLinkTests(RemoteFilesTestCase):
         self.assertEqual(self.client.get(f"/files/{token}").status_code, 200)
         self.assertEqual(self.client.get("/files/" + links.sign(self.folder, "Moodle/inexistente.pdf")).status_code, 404)
 
+    @unittest.skipIf(os.name == "nt", "Crear enlaces simbólicos requiere privilegios en Windows")
     def test_a_symlink_inside_the_folder_cannot_serve_outside_files(self):
         secret = self.root / "secreto.txt"
         secret.write_text("privado")
@@ -211,7 +221,8 @@ class DownloadLinkTests(RemoteFilesTestCase):
         tools = MoodleTools(self.root / "env")
         self.assertIsNone(tools.files_root)
         self.assertEqual(tools.expose_files({"name": "a", "path": "/tmp/a"}), {"name": "a", "path": "/tmp/a"})
-        self.assertEqual(tools.shown_path(Path("/tmp/a")), "/tmp/a")
+        # En local es la ruta nativa del sistema (con barras invertidas en Windows).
+        self.assertEqual(tools.shown_path(Path("/tmp/a")), str(Path("/tmp/a")))
         tools.close()
 
     def test_tools_listing_documents_the_links(self):
@@ -223,6 +234,15 @@ class DownloadLinkTests(RemoteFilesTestCase):
         initialized = self.call(self.access, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                                             "clientInfo": {"name": "t", "version": "1"}})
         self.assertIn("download_url", rpc_result(initialized)["result"]["instructions"])
+
+    def test_media_types_do_not_depend_on_the_system_mime_database(self):
+        # Simula Arch/contenedores/Windows sin base MIME: mimetypes vacío; el mapa propio debe bastar.
+        with mock.patch.object(mimetypes, "guess_type", lambda *args, **kwargs: (None, None)):
+            self.assertIsNone(mimetypes.guess_type("a.docx")[0])
+            self.assertEqual(media_type("a.DOCX"),
+                             "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+            self.assertEqual(media_type("a.pdf"), "application/pdf")
+            self.assertEqual(media_type("a.desconocido"), "application/octet-stream")
 
     def test_content_disposition_is_safe(self):
         header = content_disposition('a"b\r\nÑ.pdf')

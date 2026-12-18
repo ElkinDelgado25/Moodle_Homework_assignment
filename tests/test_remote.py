@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import os
 import re
 import secrets
 import tempfile
@@ -53,6 +54,8 @@ class RemoteTestCase(unittest.TestCase):
 
     def cleanup(self):
         self.client.__exit__(None, None, None)
+        # En Windows un SQLite abierto impide borrar la carpeta temporal: se cierra antes (cerrar dos veces es inocuo).
+        self.remote.store.close()
         self.moodle.__exit__(None, None, None)
         self.temporary.cleanup()
 
@@ -315,6 +318,7 @@ class StoreTests(RemoteTestCase):
         self.assertNotIn(tokens["access_token"].encode(), content)
         self.assertNotIn(tokens["refresh_token"].encode(), content)
         restarted = build_app(self.settings, host="0.0.0.0")
+        self.addCleanup(restarted.store.close)
         with TestClient(restarted.app, base_url="http://localhost:8000") as other:
             response = other.post("/mcp", headers={**MCP_HEADERS, "Authorization": f"Bearer {tokens['access_token']}"},
                                   json=rpc("tools/list"))
@@ -323,8 +327,11 @@ class StoreTests(RemoteTestCase):
     def test_a_different_secret_cannot_read_the_passwords(self):
         self.connect()
         other = RemoteSettings(self.settings.moodle_url, self.settings.public_url, "otro-secreto", self.settings.data_dir)
-        self.assertIsNone(build_app(other).store.get_user("estudiante"))
+        store = build_app(other).store
+        self.addCleanup(store.close)
+        self.assertIsNone(store.get_user("estudiante"))
 
+    @unittest.skipIf(os.name == "nt", "Los permisos POSIX no existen en Windows")
     def test_the_data_folder_is_private(self):
         self.connect()
         self.assertEqual(self.settings.data_dir.stat().st_mode & 0o077, 0)
