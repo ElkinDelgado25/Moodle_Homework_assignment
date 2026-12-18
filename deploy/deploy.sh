@@ -74,7 +74,7 @@ echo "==> Construyendo y levantando contenedores"
 echo "==> Esperando https://$HOST/healthz (el primer certificado tarda unos segundos)"
 ok=0
 for i in $(seq 1 30); do
-  if curl -fsS --max-time 10 "https://$HOST/healthz" >/dev/null 2>&1; then ok=1; break; fi
+  if curl -fsS --max-time 10 --resolve "$HOST:443:$IP" "https://$HOST/healthz" >/dev/null 2>&1; then ok=1; break; fi
   sleep 10
 done
 if [ "$ok" -ne 1 ]; then
