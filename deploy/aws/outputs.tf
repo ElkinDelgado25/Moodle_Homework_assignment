@@ -17,3 +17,8 @@ output "ssh_command" {
   description = "Comando para entrar por SSH."
   value       = "ssh -i ${trimsuffix(var.ssh_public_key_path, ".pub")} ubuntu@${aws_eip.mcp.public_ip}"
 }
+
+output "github_deploy_role_arn" {
+  description = "ARN del rol que asume GitHub Actions (guardarlo en la variable AWS_DEPLOY_ROLE_ARN)."
+  value       = aws_iam_role.github_deploy.arn
+}

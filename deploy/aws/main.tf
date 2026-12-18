@@ -95,6 +95,7 @@ resource "aws_instance" "mcp" {
   instance_type          = var.instance_type
   key_name               = aws_key_pair.mcp.key_name
   vpc_security_group_ids = [aws_security_group.mcp.id]
+  iam_instance_profile   = aws_iam_instance_profile.instance.name
 
   user_data                   = file("${path.module}/user_data.sh")
   user_data_replace_on_change = false

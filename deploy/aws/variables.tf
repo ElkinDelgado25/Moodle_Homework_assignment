@@ -31,3 +31,21 @@ variable "volume_size" {
   type        = number
   default     = 20
 }
+
+variable "github_repository" {
+  description = "Repositorio de GitHub (propietario/nombre) autorizado a asumir el rol de despliegue."
+  type        = string
+  default     = "ElkinDelgado25/Moodle_Homework_assignment"
+}
+
+variable "github_branch" {
+  description = "Rama de GitHub desde la que se permite desplegar."
+  type        = string
+  default     = "moodle-mcp-on-cloud"
+}
+
+variable "github_environment" {
+  description = "Environment de GitHub del job de despliegue (su sub OIDC también se acepta)."
+  type        = string
+  default     = "production"
+}
