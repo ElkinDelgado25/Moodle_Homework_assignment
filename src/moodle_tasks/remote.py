@@ -7,6 +7,7 @@ Chromium. Nada se lee de credentials.env ni del entorno del servidor, salvo MOOD
 
 import asyncio
 import logging
+import mimetypes
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,12 +18,13 @@ from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, Re
 from mcp.shared.auth import ProtectedResourceMetadata
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse, PlainTextResponse, Response
+from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 
 from .auth import login
 from .config import Config
 from .paths import protect_credentials
 from .remote_auth import LoginFlow, MoodleOAuthProvider, RateLimiter
+from .remote_files import FileLinks, content_disposition, resolve_download, start_cleanup
 from .remote_store import RemoteStore, SecretKeyError, normalize_user, user_folder
 from .server import MoodleServer, MoodleTools, create_server
 from .session import moodle_page
@@ -71,14 +73,15 @@ class RemoteSettings:
 class UserRegistry:
     """MoodleTools por usuario, creada la primera vez que ese usuario llama a una herramienta."""
 
-    def __init__(self, store: RemoteStore, moodle_url: str, data_dir: Path):
+    def __init__(self, store: RemoteStore, moodle_url: str, data_dir: Path, links: FileLinks | None = None):
         self.store = store
+        self.links = links
         self.moodle_url = moodle_url
         self.data_dir = data_dir
         self._tools: dict[str, MoodleTools] = {}
 
     def user_root(self, user_id: str) -> Path:
-        """Carpeta base del usuario: sus cookies de sesión y, más adelante, sus archivos."""
+        """Carpeta base del usuario: sus cookies de sesión y sus archivos (Moodle/, entregas/, workspaces/...)."""
         return self.data_dir / "users" / user_folder(user_id)
 
     def config_for(self, user_id: str) -> Config | None:
@@ -96,7 +99,8 @@ class UserRegistry:
                 raise PermissionError("La cuenta de Moodle de esta sesión ya no está conectada. Vuelve a conectarla.")
             root = self.user_root(user_id)
             root.mkdir(parents=True, exist_ok=True, mode=0o700)
-            tools = self._tools[user_id] = MoodleTools(config=config, user_root=root)
+            files = self.links.for_user(user_folder(user_id), root) if self.links else None
+            tools = self._tools[user_id] = MoodleTools(config=config, user_root=root, files=files)
         return tools
 
     def current(self) -> MoodleTools:
@@ -144,7 +148,8 @@ def build_app(settings: RemoteSettings, host: str = "127.0.0.1", limiter: RateLi
         raise RemoteConfigError(str(error)) from None
     # Ni subidas ni descargas pueden tocar la base de datos ni los datos de otros usuarios.
     protect_credentials(settings.data_dir)
-    registry = UserRegistry(store, settings.moodle_url, settings.data_dir)
+    links = FileLinks(settings.secret, settings.public_url)
+    registry = UserRegistry(store, settings.moodle_url, settings.data_dir, links)
     resource_url = settings.public_url + MCP_PATH
     provider = MoodleOAuthProvider(store, settings.public_url, resource_url)
 
@@ -176,6 +181,17 @@ def build_app(settings: RemoteSettings, host: str = "127.0.0.1", limiter: RateLi
     async def healthz(_request: Request) -> Response:
         return PlainTextResponse("ok", headers={"Cache-Control": "no-store"})
 
+    @server.custom_route("/files/{token}", methods=["GET"])
+    async def download(request: Request) -> Response:
+        # Sin bearer: el enlace firmado es la credencial (se abre en el navegador). Todo fallo es el mismo 404.
+        path = await asyncio.to_thread(resolve_download, links, settings.data_dir, request.path_params["token"])
+        if path is None:
+            return PlainTextResponse("No encontrado", status_code=404, headers={"Cache-Control": "no-store"})
+        media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        return FileResponse(path, media_type=media_type, headers={
+            "Content-Disposition": content_disposition(path.name), "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff"})
+
     @server.custom_route("/login", methods=["GET"])
     async def login_form(request: Request) -> Response:
         return await flow.get(request)
@@ -202,4 +218,9 @@ def serve_http(values: Mapping[str, str | None], host: str, port: int) -> None:
     settings = RemoteSettings.from_values(values)
     remote = build_app(settings, host)
     logger.info("Moodle MCP remoto en %s (MCP: %s%s)", settings.public_url, settings.public_url, MCP_PATH)
-    uvicorn.run(remote.app, host=host, port=port, log_level="info")
+    # Limpieza de borradores y archivos con más de 7 días para no llenar el disco.
+    stop_cleanup = start_cleanup(settings.data_dir)
+    try:
+        uvicorn.run(remote.app, host=host, port=port, log_level="info")
+    finally:
+        stop_cleanup()
