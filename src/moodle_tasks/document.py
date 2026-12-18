@@ -29,7 +29,7 @@ from .document_model import (
     parse_inline,
     reference_key,
 )
-from .paths import resolve_local_file, windows_reserved
+from .paths import files_root, resolve_local_file, windows_reserved
 from .storage import user_cache_dir
 
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -411,7 +411,8 @@ def _kill_process_tree(process: subprocess.Popen) -> None:
 
 
 def export_with_libreoffice(command: list[str], docx: Path, outdir: Path, timeout: int = EXPORT_TIMEOUT_SECONDS) -> Path:
-    profile = user_cache_dir() / "libreoffice-profile"
+    # En remoto, un perfil por usuario dentro de su carpeta (persistente y sin mezclar datos entre usuarios).
+    profile = (files_root() or user_cache_dir()) / "libreoffice-profile"
     profile.mkdir(parents=True, exist_ok=True)
     argv = [*command, f"-env:UserInstallation={profile.as_uri()}", "--headless", "--norestore",
             "--nolockcheck", "--convert-to", "pdf", "--outdir", str(outdir), str(docx)]

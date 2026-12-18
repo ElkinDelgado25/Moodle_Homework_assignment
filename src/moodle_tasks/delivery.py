@@ -8,20 +8,22 @@ import tempfile
 import time
 from pathlib import Path
 
-from .paths import resolve_destination_directory, resolve_local_file
+from .paths import files_root, resolve_destination_directory, resolve_local_file
 from .storage import user_cache_dir
 from .verification import DocumentCheckError, check_delivery_pair
 
 WORKSPACE_MAX_AGE_SECONDS = 7 * 24 * 3600
 
 
-def workspaces_root() -> Path:
-    return user_cache_dir() / "workspaces"
+def workspaces_root(user_root: Path | None = None) -> Path:
+    """Borradores temporales: en remoto, dentro de la carpeta del usuario."""
+    user_root = user_root or files_root()
+    return user_root / "workspaces" if user_root is not None else user_cache_dir() / "workspaces"
 
 
-def cleanup_workspaces(now: float | None = None) -> int:
+def cleanup_workspaces(now: float | None = None, user_root: Path | None = None) -> int:
     """Borra carpetas de trabajo antiguas; nunca toca la carpeta de entrega."""
-    root = workspaces_root()
+    root = workspaces_root(user_root)
     # Si la raíz fue sustituida por un enlace simbólico no se borra nada dentro de su destino.
     if root.is_symlink() or not root.is_dir():
         return 0

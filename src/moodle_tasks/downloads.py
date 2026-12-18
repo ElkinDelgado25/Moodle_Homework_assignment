@@ -11,15 +11,25 @@ from playwright.sync_api import Page
 from .auth import login
 from .config import Config
 from .errors import MoodleAuthenticationError, MoodleHTTPError
-from .paths import windows_reserved
+from .paths import files_root, windows_reserved
 from .urls import moodle_path, same_origin
 
 MAX_ATTACHMENT_BYTES = 100 * 1024 * 1024
 
 
 def documents_directory() -> Path:
+    """Base de descargas y entregas: Documentos en local; en remoto, la carpeta del usuario en el servidor."""
+    root = files_root()
+    if root is not None:
+        return root
     spanish = Path.home() / "Documentos"
     return spanish if spanish.is_dir() else Path.home() / "Documents"
+
+
+def delivery_directory() -> Path:
+    """Carpeta por defecto de los entregables terminados."""
+    root = files_root()
+    return root / "entregas" if root is not None else documents_directory()
 
 
 def attachments_directory(title: str) -> Path:
