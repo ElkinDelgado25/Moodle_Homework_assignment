@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from html import unescape
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from starlette.testclient import TestClient
@@ -117,6 +118,22 @@ class RemoteTestCase(unittest.TestCase):
 
 
 class OAuthFlowTests(RemoteTestCase):
+    def test_version_reports_commit_without_login(self):
+        with patch.dict(os.environ, {"MOODLE_GIT_SHA": "abc123"}):
+            response = self.client.get("/version")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertEqual(response.json()["commit"], "abc123")
+        self.assertTrue(isinstance(response.json()["version"], str) and response.json()["version"])
+
+    def test_version_without_commit_is_unknown(self):
+        for valor in (None, ""):
+            environment = {k: v for k, v in os.environ.items() if k != "MOODLE_GIT_SHA"}
+            if valor is not None:
+                environment["MOODLE_GIT_SHA"] = valor
+            with patch.dict(os.environ, environment, clear=True):
+                self.assertEqual(self.client.get("/version").json()["commit"], "desconocido")
+
     def test_health_and_metadata_need_no_login(self):
         self.assertEqual((self.client.get("/healthz").status_code, self.client.get("/healthz").text), (200, "ok"))
         server = self.client.get("/.well-known/oauth-authorization-server").json()

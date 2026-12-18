@@ -7,9 +7,11 @@ Chromium. Nada se lee de credentials.env ni del entorno del servidor, salvo MOOD
 
 import asyncio
 import logging
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib import resources
+from importlib.metadata import PackageNotFoundError, version as package_version
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -208,6 +210,17 @@ def build_app(settings: RemoteSettings, host: str = "127.0.0.1", limiter: RateLi
     @server.custom_route("/healthz", methods=["GET"])
     async def healthz(_request: Request) -> Response:
         return PlainTextResponse("ok", headers={"Cache-Control": "no-store"})
+
+    @server.custom_route("/version", methods=["GET"])
+    async def version(_request: Request) -> Response:
+        # Commit desplegado (lo fija el Dockerfile con GIT_SHA) y versión del paquete, para verificar el despliegue.
+        try:
+            package = package_version("moodle-homework-assignment")
+        except PackageNotFoundError:
+            package = "desconocido"
+        commit = os.environ.get("MOODLE_GIT_SHA", "").strip() or "desconocido"
+        return JSONResponse({"commit": commit, "version": package or "desconocido"},
+                            headers={"Cache-Control": "no-store"})
 
     def icon_route(path: str, filename: str, media_type: str) -> None:
         body = resources.files("moodle_tasks").joinpath("assets", filename).read_bytes()

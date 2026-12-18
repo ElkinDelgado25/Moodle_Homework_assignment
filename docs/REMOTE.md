@@ -12,6 +12,7 @@ claude.ai --HTTPS--> Caddy (TLS) --HTTP--> mcp-moodle serve --http (uvicorn, :80
                                              |-- /register /authorize /token /revoke   OAuth (SDK de mcp)
                                              |-- /login          formulario de usuario y contraseña de Moodle
                                              |-- /healthz        200 "ok" sin autenticación
+                                             |-- /version        JSON {"commit", "version"} sin autenticación
                                              `-- /.well-known/oauth-authorization-server
                                                  /.well-known/oauth-protected-resource[/mcp]
 ```
