@@ -7,7 +7,6 @@ Chromium. Nada se lee de credentials.env ni del entorno del servidor, salvo MOOD
 
 import asyncio
 import logging
-import mimetypes
 from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib import resources
@@ -26,7 +25,7 @@ from .auth import login
 from .config import Config
 from .paths import protect_credentials
 from .remote_auth import LoginFlow, MoodleOAuthProvider, RateLimiter
-from .remote_files import FileLinks, content_disposition, resolve_download, start_cleanup
+from .remote_files import FileLinks, content_disposition, media_type, resolve_download, start_cleanup
 from .remote_pages import HEADERS, home_page
 from .remote_store import RemoteStore, SecretKeyError, normalize_user, user_folder
 from .server import MoodleServer, MoodleTools, create_server
@@ -229,8 +228,7 @@ def build_app(settings: RemoteSettings, host: str = "127.0.0.1", limiter: RateLi
         path = await asyncio.to_thread(resolve_download, links, settings.data_dir, request.path_params["token"])
         if path is None:
             return PlainTextResponse("No encontrado", status_code=404, headers={"Cache-Control": "no-store"})
-        media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        return FileResponse(path, media_type=media_type, headers={
+        return FileResponse(path, media_type=media_type(path.name), headers={
             "Content-Disposition": content_disposition(path.name), "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff"})
 
