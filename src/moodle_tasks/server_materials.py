@@ -46,7 +46,7 @@ OUTPUT_SCHEMAS: dict[str, dict[str, Any]] = {
         materials=_array(name=_S, kind=_S, section=_S, url=_S)),
     "read_course_material": _object(
         url=_S, kind=_S, content=_S, next_offset=_I, text_error=_S, error=_S, incomplete=_B,
-        files=_array(name=_S, path=_S, text=_S, text_error=_S), errors=_OBJECTS, course=_S, latest_basis=_S,
+        files=_array(name=_S, path=_S, download_url=_S, text=_S, text_error=_S), errors=_OBJECTS, course=_S, latest_basis=_S,
         note=_S, materials=_OBJECTS),
 }
 
@@ -120,7 +120,7 @@ class MaterialTools(ToolsBase):
             result["title"] = known["title"]
         if known.get("course"):
             result["course"] = known["course"]
-        return self.clean_read(result)
+        return self.expose_files(self.clean_read(result))
 
     def read_course_selection(self, course: str, section: str | None, progress) -> dict[str, Any]:
         """La última clase de una materia («resume la última clase de X») o una unidad entera («guía de la
@@ -153,7 +153,7 @@ class MaterialTools(ToolsBase):
                     content = read_material(browser, page, settings, item["url"], directory, max_chars=share)
                 except Exception as error:
                     content = {"error": describe_error(error, "read_course_material")[1]}
-                read.append(self.clean_read({**item, **content}))
+                read.append(self.expose_files(self.clean_read({**item, **content})))
         self.remember_materials(materials, name)
         notes = {
             "date": "Material subido el día más reciente (uploaded_at); es la última clase según Moodle.",

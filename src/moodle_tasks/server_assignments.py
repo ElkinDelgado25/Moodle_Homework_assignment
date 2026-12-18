@@ -17,7 +17,7 @@ from .extract import MAX_FILE_CHARS, extract_text
 from .linked_content import read_linked_resources
 from .listing import course_name, deadline_display, pending_table
 from .main import collect_assignments
-from .paths import resolve_destination_directory
+from .paths import files_root, resolve_destination_directory, resolve_local_file
 from .server_base import (
     _B,
     _BN,
@@ -98,7 +98,7 @@ OUTPUT_SCHEMAS: dict[str, dict[str, Any]] = {
                            upload_available=_BN, reason=_S)),
     "download_assignment_attachments": _object(
         assignment_id=_I, destination_directory=_S, downloaded_count=_I, incomplete=_B,
-        files=_array(name=_S, path=_S, reused=_B, text=_S, text_truncated=_B, text_error=_S),
+        files=_array(name=_S, path=_S, download_url=_S, reused=_B, text=_S, text_truncated=_B, text_error=_S),
         errors=_array(url=_S, error=_S)),
     "upload_assignment_files": _object(
         assignment_id=_I,
@@ -256,14 +256,18 @@ class AssignmentTools(ToolsBase):
                 extracted = extract_text(Path(item["path"]), min(MAX_FILE_CHARS, remaining))
                 remaining -= len(extracted.get("text", ""))
                 item.update(extracted)
-        return {"assignment_id": resolved_id, "title": task.title, "destination_directory": str(directory),
-                "attachment_count": len(urls), "downloaded_count": len(files), "files": files,
+        return {"assignment_id": resolved_id, "title": task.title, "destination_directory": self.shown_path(directory),
+                "attachment_count": len(urls), "downloaded_count": len(files), "files": self.expose_files(files),
                 "incomplete": bool(errors), "errors": errors}
 
     def upload_task(self, assignment_id: int | None, url: str | None, file_paths: list[str], replace_existing: bool,
                     progress) -> dict[str, Any]:
         settings = self.config()
         resolved_id = assignment_id_from_reference(assignment_id, url, settings.base_url)
+        if files_root() is not None:
+            # Remoto: una ruta fuera de la carpeta del usuario es un argumento inválido, no un archivo «bloqueado».
+            for raw in file_paths:
+                resolve_local_file(raw)
         # Los archivos se validan antes de abrir el navegador o iniciar sesión.
         validated, blocked = validate_upload(resolved_id, file_paths)
         if blocked is not None:

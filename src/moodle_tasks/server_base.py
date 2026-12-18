@@ -26,7 +26,7 @@ from .errors import SERVER_ERROR_MESSAGE, MoodleAuthenticationError, MoodleHTTPE
 from .listing import course_name
 from .materials import match_courses
 from .moodle_api import MoodleServiceError, enrolled_courses, sesskey
-from .paths import UnsafePathError
+from .paths import FILES_ROOT, UnsafePathError
 from .search import visible_courses
 from .session import BrowserThread, ensure_login
 from .urls import ID_PATTERN, parse_id
@@ -242,14 +242,20 @@ class ToolsBase:
     la respuesta MCP con su error_code y su registro de duración.
     """
 
-    def __init__(self, env_file: Path | None = None, *, config: Config | None = None, user_root: Path | None = None):
+    def __init__(self, env_file: Path | None = None, *, config: Config | None = None, user_root: Path | None = None,
+                 files: Any = None):
         """env_file: modo local, la configuración se lee del disco en cada llamada. config: modo remoto, la cuenta de un
-        usuario ya resuelta (nunca se lee credentials.env ni el entorno). user_root: carpeta base de ese usuario."""
+        usuario ya resuelta (nunca se lee credentials.env ni el entorno). user_root: carpeta base de ese usuario; files
+        (remote_files.UserFiles): sus enlaces de descarga."""
         if env_file is None and config is None:
             raise ValueError("Indica env_file o config.")
         self.env_file = env_file
         self.fixed_config = config
         self.user_root = user_root
+        # Raíz de los archivos del usuario: todo lo que lee o escribe una herramienta cae dentro. None en stdio, donde
+        # se usan las carpetas locales de siempre.
+        self.files_root = user_root
+        self.files = files
         # Una sola operación de Moodle a la vez: las llamadas en paralelo no abren varios navegadores ni varios
         # inicios de sesión.
         self.moodle_lock = asyncio.Lock()
@@ -293,9 +299,9 @@ class ToolsBase:
         try:
             if moodle:
                 async with self.moodle_lock:
-                    payload = await asyncio.wrap_future(self.browser.submit(function, *args))
+                    payload = await asyncio.wrap_future(self.browser.submit(self.scoped, function, *args))
             else:
-                payload = await asyncio.to_thread(function, *args)
+                payload = await asyncio.to_thread(self.scoped, function, *args)
             result = compact(payload)
             # status es un estado de la herramienta solo al generar o subir; en una tarea es texto de Moodle.
             outcome = str(payload.get("status")) if tool in ("build_delivery_document", "upload_assignment_files") else "ok"
@@ -306,6 +312,37 @@ class ToolsBase:
         logger.info("tool=%s outcome=%s ms=%d chars=%d", tool, outcome, (time.monotonic() - started) * 1000,
                     len(result.content[0].text))
         return result
+
+    def scoped(self, function, *args):
+        """Ejecuta la herramienta con la carpeta de archivos del usuario fijada (el contextvar es del hilo que la corre)."""
+        token = FILES_ROOT.set(self.files_root)
+        try:
+            return function(*args)
+        finally:
+            FILES_ROOT.reset(token)
+
+    def shown_path(self, path: str | Path) -> str:
+        """Ruta para el agente: relativa a la carpeta del usuario en remoto (nunca la del servidor); igual en local."""
+        relative = self.files.relative(path) if self.files is not None else None
+        return relative if relative is not None else str(path)
+
+    def expose_files(self, payload: Any) -> Any:
+        """Remoto: cada archivo ({name, path, ...}) pasa a ruta relativa y con download_url. Sin efecto en local."""
+        if self.files is None:
+            return payload
+        if isinstance(payload, list):
+            for item in payload:
+                self.expose_files(item)
+        elif isinstance(payload, dict):
+            path = payload.get("path")
+            if isinstance(path, str) and "name" in payload:
+                url = self.files.url(path)
+                if url:
+                    payload["path"], payload["download_url"] = self.shown_path(path), url
+            for value in payload.values():
+                if isinstance(value, (dict, list)):
+                    self.expose_files(value)
+        return payload
 
     def close(self) -> None:
         """Cierra el navegador de Moodle; el servidor lo llama al desconectarse el cliente."""

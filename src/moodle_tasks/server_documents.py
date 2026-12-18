@@ -11,11 +11,25 @@ from pydantic import BeforeValidator, Field
 
 from .delivery import copy_pair, finish_delivery as copy_and_open_delivery, open_file, prepare_workspace
 from .document_model import COVER_FIELDS, CoverFields, DeliveryDocument
-from .downloads import documents_directory
+from .downloads import delivery_directory
 from .listing import course_name
 from .paths import resolve_destination_directory
 from .profile import load_profile, remember_teacher, subject_key
-from .server_base import _B, _I, _S, _SN, _STRINGS, LOCAL, LOCAL_READONLY, Result, StrictId, ToolsBase, _digits, _object
+from .server_base import (
+    _B,
+    _I,
+    _S,
+    _SN,
+    _STRINGS,
+    LOCAL,
+    LOCAL_READONLY,
+    Result,
+    StrictId,
+    ToolsBase,
+    _array,
+    _digits,
+    _object,
+)
 from .storage import user_config_dir
 from .verification import DocumentCheckError, check_delivery_pair
 
@@ -51,28 +65,43 @@ def spanish_defaults(profile: dict) -> dict[str, Any]:
     return defaults
 
 
+FILES = _array(name=_S, path=_S, download_url=_S)
+
 OUTPUT_SCHEMAS: dict[str, dict[str, Any]] = {
-    "get_document_template": _object(template_path=_S, fields=_STRINGS, local_defaults={"type": "object"},
-                                     content_policy=_S),
+    "get_document_template": _object(template_path=_S, download_url=_S, fields=_STRINGS,
+                                     local_defaults={"type": "object"}, content_policy=_S),
     "build_delivery_document": _object(
         status={"enum": ["ok", "missing_cover_fields"]}, docx_path=_SN, pdf_path=_SN, draft_id=_S,
         missing_cover_fields=_STRINGS, known_cover={"type": "object"}, cover={"type": "object"}, pages=_I,
-        warnings=_STRINGS),
-    "finish_delivery": _object(docx_path=_S, pdf_path=_S, opened=_B, checks={"type": "object"}),
+        warnings=_STRINGS, files=FILES),
+    "finish_delivery": _object(docx_path=_S, pdf_path=_S, opened=_B, checks={"type": "object"}, files=FILES),
 }
 
 
 class DocumentTools(ToolsBase):
     """Entregables: portada y formato, generación con borradores en memoria y verificación de un par propio."""
 
+    def profile_dir(self) -> Path:
+        """Dónde vive document_profile.json: la configuración local, o en remoto una carpeta propia de cada usuario."""
+        return self.files_root / "perfil" if self.files_root is not None else user_config_dir()
+
     def document_template(self) -> dict[str, Any]:
         assets = Path(__file__).resolve().parent / "assets"
         try:
-            defaults = spanish_defaults(load_profile(user_config_dir()))
+            defaults = spanish_defaults(load_profile(self.profile_dir()))
         except (ValueError, OSError):
             raise ValueError("No se pudo leer el perfil local de portada document_profile.json. Corrige su formato "
                              "antes de generar el documento.") from None
-        return {"template_path": str(assets / "academic-cover.docx"),
+        template = assets / "academic-cover.docx"
+        extra: dict[str, Any] = {}
+        if self.files_root is not None:
+            # Remoto: la plantilla del paquete no es accesible; se deja una copia en la carpeta del usuario.
+            copy = self.files_root / "plantillas" / template.name
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(template, copy)
+            shown = self.expose_files({"name": template.name, "path": str(copy)})
+            template, extra = shown["path"], {"download_url": shown["download_url"]}
+        return {**extra, "template_path": str(template),
                 "fields": ["titulo", *COVER_FIELDS],
                 "local_defaults": defaults,
                 "formatting": {"standard": "APA 7", "font": "Times New Roman", "font_size_pt": 12,
@@ -110,7 +139,7 @@ class DocumentTools(ToolsBase):
         cover = cover or CoverFields()
         warnings: list[str] = []
         try:
-            profile = load_profile(user_config_dir())
+            profile = load_profile(self.profile_dir())
         except (ValueError, OSError):
             profile = {}
             warnings.append("No se pudo leer document_profile.json; se usaron solo los datos indicados.")
@@ -128,7 +157,7 @@ class DocumentTools(ToolsBase):
         courses = {subject_key(name) for item in profile.get("courses") or [] for name in (item, course_name(item))}
         if courses and subject_key(values["materia"]) not in courses:
             warnings.append("La materia no coincide con ninguna de las materias verificadas del perfil.")
-        destination = resolve_destination_directory(destination_directory or str(documents_directory()))
+        destination = resolve_destination_directory(destination_directory or str(delivery_directory()))
         workspace = prepare_workspace()
         try:
             built = build_delivery(document, values, workspace, file_name or document.title, pdf_engine)
@@ -140,15 +169,25 @@ class DocumentTools(ToolsBase):
             shutil.rmtree(workspace, ignore_errors=True)
         if cover.nombre_docente:
             # El docente indicado queda guardado para esa materia: la próxima tarea suya no lo vuelve a pedir.
-            remember_teacher(values["materia"], values["nombre_docente"], user_config_dir())
-        opened = open_file(final_pdf) if open_pdf else False
-        return {"status": "ok", "docx_path": str(final_docx), "pdf_path": str(final_pdf), "draft_id": draft_id,
+            remember_teacher(values["materia"], values["nombre_docente"], self.profile_dir())
+        # En remoto no hay escritorio donde abrir nada: el usuario recibe los enlaces de descarga.
+        opened = open_file(final_pdf) if open_pdf and self.files is None else False
+        return {"status": "ok", **self.delivered(final_docx, final_pdf), "draft_id": draft_id,
                 "cover": values, "pages": checks["pages"], "pdf_engine": built["engine"], "opened": opened,
                 "hyperlinks": checks["hyperlinks"], "tables": built["tables"], "figures": built["figures"],
                 "warnings": built["warnings"] + checks["warnings"] + warnings}
 
+    def delivered(self, docx: Path, pdf: Path) -> dict[str, Any]:
+        """docx_path y pdf_path (relativas a la carpeta del usuario en remoto) y, en remoto, files con download_url."""
+        result: dict[str, Any] = {"docx_path": self.shown_path(docx), "pdf_path": self.shown_path(pdf)}
+        if self.files is not None:
+            result["files"] = self.expose_files([{"name": path.name, "path": str(path)} for path in (docx, pdf)])
+        return result
+
     def finish_task(self, docx_path: str, pdf_path: str, destination_directory: str, open_pdf: bool) -> dict[str, Any]:
-        return copy_and_open_delivery(docx_path, pdf_path, destination_directory, open_pdf=open_pdf)
+        result = copy_and_open_delivery(docx_path, pdf_path, destination_directory,
+                                        open_pdf=open_pdf and self.files is None)
+        return {**result, **self.delivered(Path(result["docx_path"]), Path(result["pdf_path"]))}
 
 
 def register(server: MCPServer, tools: DocumentTools) -> None:

@@ -65,6 +65,16 @@ INSTRUCTIONS = (
     "confirmation_token. Nunca respondas cuestionarios."
 )
 
+REMOTE_INSTRUCTIONS = (
+    "\n9) Servidor remoto: los archivos viven en el servidor, no en el equipo del usuario. Cada archivo que crean "
+    "las herramientas (anexos, material, DOCX y PDF, plantilla) trae download_url: presenta esos enlaces al usuario "
+    "(caducan en 24 h) en lugar de rutas locales; nada se abre solo. Las rutas path, docx_path y pdf_path son relativas "
+    "a su carpeta del servidor y solo sirven como argumento de otras herramientas (upload_assignment_files, "
+    "finish_delivery, destination_directory); cualquier otra ruta se rechaza con invalid_arguments. Los archivos se "
+    "borran a los 7 días. Para subir un archivo que el usuario tiene en su equipo, pídele que primero genere el "
+    "entregable aquí."
+)
+
 OUTPUT_SCHEMAS: dict[str, dict[str, Any]] = {
     **SCHEMAS, **server_assignments.OUTPUT_SCHEMAS, **server_materials.OUTPUT_SCHEMAS,
     **server_course.OUTPUT_SCHEMAS, **server_documents.OUTPUT_SCHEMAS,
@@ -94,6 +104,7 @@ def create_server(env_file: Path = ENV_FILE, *, tools: Any = None, close: Callab
     un proxy que resuelve la MoodleTools del usuario de cada llamada, en close el cierre de todas y en server_options
     la autenticación OAuth del SDK.
     """
+    remote_tools = tools
     if tools is None:
         # Las rutas protegidas ya cubren la carpeta de configuración predeterminada; un --env-file
         # propio (p. ej. el de setup --config-dir) también debe quedar fuera de subidas y descargas.
@@ -110,7 +121,8 @@ def create_server(env_file: Path = ENV_FILE, *, tools: Any = None, close: Callab
             if close is not None:
                 await asyncio.to_thread(close)
 
-    server = MoodleServer("moodle", instructions=INSTRUCTIONS, lifespan=lifespan, **server_options)
+    instructions = INSTRUCTIONS if remote_tools is None else INSTRUCTIONS + REMOTE_INSTRUCTIONS
+    server = MoodleServer("moodle", instructions=instructions, lifespan=lifespan, **server_options)
 
     @server.tool(title="Estado de la configuración", annotations=LOCAL_READONLY, structured_output=True)
     def configuration_status() -> Result:
