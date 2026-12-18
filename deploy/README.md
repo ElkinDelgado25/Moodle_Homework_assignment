@@ -32,11 +32,33 @@ deploy/deploy.sh
 MOODLE_URL=https://mi.moodle.edu/ SSH_KEY=~/.ssh/otra deploy/deploy.sh
 ```
 
-El script espera a cloud-init, sincroniza el código, crea `deploy/.env` en el servidor la primera vez (con `MOODLE_SERVER_SECRET_KEY` generada allí; no se sobrescribe después), levanta los contenedores y comprueba `https://<host>/healthz`. Al final imprime la URL del conector.
+El script espera a cloud-init, sincroniza el código, crea `deploy/.env` en el servidor la primera vez (con `MOODLE_SERVER_SECRET_KEY` generada allí; no se sobrescribe después), levanta los contenedores y comprueba `https://<host>/healthz`. `GET https://<host>/version` devuelve `{"commit", "version"}` (el commit sale de `MOODLE_GIT_SHA`, fijado en el build con `GIT_SHA`); el script lo consulta y avisa si no coincide con el commit local. Al final imprime la URL del conector.
 
 ## 3. Añadir el conector en claude.ai
 
 Ajustes → Conectores → Añadir conector personalizado → URL `https://<host>/mcp` (la imprime `deploy.sh`, o `terraform output mcp_url`). Claude abrirá la página `/login` del servidor para que introduzcas tus credenciales de Moodle.
+
+## Despliegue automático (GitHub Actions)
+
+Cada `push` a la rama `moodle-mcp-on-cloud` (salvo cambios solo en `*.md` o `docs/`) ejecuta `.github/workflows/deploy-ec2.yml`: construye y prueba la imagen en el runner y, si todo pasa, despliega en la EC2. No hay claves de AWS en GitHub (el workflow asume un rol por OIDC) ni se abre SSH (el despliegue viaja por AWS SSM Run Command).
+
+Configuración, una sola vez:
+
+```bash
+# 1. Crea el rol de GitHub y el perfil SSM de la EC2 (cambio aditivo: la instancia se actualiza in-place)
+terraform -chdir=deploy/aws apply -var "ssh_allowed_cidr=$(curl -s https://checkip.amazonaws.com)/32"
+
+# 2. Guarda el ARN del rol como variable del repositorio (no es un secreto)
+gh variable set AWS_DEPLOY_ROLE_ARN --body "$(terraform -chdir=deploy/aws output -raw github_deploy_role_arn)"
+# opcional si no usas us-east-1:  gh variable set AWS_REGION --body <región>
+```
+
+3. En GitHub, Settings → Environments, crea `production`. Es opcional añadir reglas de aprobación; conviene restringir el entorno a la rama `moodle-mcp-on-cloud`. El rol de AWS acepta el `sub` de ese entorno (`github_environment`) y el de la rama (`github_branch`) solo para `github_repository`.
+4. El primer despliegue debe ser manual con `deploy/deploy.sh`: crea `deploy/.env` en el servidor. El workflow nunca crea ni toca ese archivo y `deploy/remote-update.sh` aborta si no existe.
+
+Cómo funciona: el job `deploy` localiza la instancia por la etiqueta `Name=moodle-mcp` (estado `running`), enmascara su ID e IP en los registros y manda por SSM un comando que descarga `deploy/remote-update.sh` de ese mismo commit. El script baja el código del commit, lo sincroniza en `/opt/moodle-mcp` (con las exclusiones de `deploy.sh` y protegiendo `deploy/.env`), ejecuta `GIT_SHA=<sha> docker compose up -d --build`, espera a que `app` esté `healthy` y comprueba `/version`. Por último el runner consulta `https://<host>/version` y `/healthz` desde fuera y falla si el commit no coincide.
+
+Rollback: `workflow_dispatch` despliega el último commit de la rama, no uno anterior. Para volver atrás, revierte el commit (`git revert <sha>` y push); el workflow desplegará la reversión. A mano también puedes ejecutar en el servidor `sudo bash deploy/remote-update.sh <propietario/repo> <sha>` con el SHA completo de un commit anterior.
 
 ## Operación
 
