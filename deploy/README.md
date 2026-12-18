@@ -48,8 +48,8 @@ Configuración, una sola vez:
 # 1. Crea el rol de GitHub y el perfil SSM de la EC2 (cambio aditivo: la instancia se actualiza in-place)
 terraform -chdir=deploy/aws apply -var "ssh_allowed_cidr=$(curl -s https://checkip.amazonaws.com)/32"
 
-# 2. Guarda el ARN del rol como variable del repositorio (no es un secreto)
-gh variable set AWS_DEPLOY_ROLE_ARN --body "$(terraform -chdir=deploy/aws output -raw github_deploy_role_arn)"
+# 2. Guarda el ARN del rol como secreto del repositorio (así el número de cuenta no sale en los logs públicos)
+gh secret set AWS_DEPLOY_ROLE_ARN --body "$(terraform -chdir=deploy/aws output -raw github_deploy_role_arn)"
 # opcional si no usas us-east-1:  gh variable set AWS_REGION --body <región>
 ```
 
