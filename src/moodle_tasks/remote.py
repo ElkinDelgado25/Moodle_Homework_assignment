@@ -39,6 +39,20 @@ class RemoteConfigError(RuntimeError):
     """Falta o está mal una variable del modo remoto."""
 
 
+def log_login_failure(page, username: str, data_dir: Path) -> None:
+    """Deja constancia de la pantalla en la que se quedó el acceso, sin el usuario ni parámetros de la URL."""
+    try:
+        parts = urlsplit(page.url)
+        text = page.locator("body").inner_text(timeout=3_000)[:600].replace(username, "<usuario>")
+        logger.warning("Acceso fallido en %s%s | título=%r | texto=%r",
+                       parts.netloc, parts.path, page.title(), " ".join(text.split()))
+        folder = data_dir / "diagnostics"
+        folder.mkdir(mode=0o700, exist_ok=True)
+        page.screenshot(path=str(folder / "ultimo-acceso-fallido.png"), full_page=True, timeout=5_000)
+    except Exception as error:  # el diagnóstico nunca debe tapar el error original
+        logger.warning("No se pudo registrar el diagnóstico del acceso: %s", type(error).__name__)
+
+
 @dataclass(frozen=True)
 class RemoteSettings:
     moodle_url: str
@@ -170,7 +184,11 @@ def build_app(settings: RemoteSettings, host: str = "127.0.0.1", limiter: RateLi
         config = Config(settings.moodle_url, username, password, True,
                         session_dir=registry.user_root(normalize_user(username)) / "sessions")
         with moodle_page(config, fresh=True) as (_, page):
-            login(page, config)
+            try:
+                login(page, config)
+            except Exception:
+                log_login_failure(page, username, settings.data_dir)
+                raise
 
     flow = LoginFlow(provider, verify, on_login=lambda user_id: asyncio.to_thread(registry.forget, user_id), limiter=limiter)
     auth = server.settings.auth
