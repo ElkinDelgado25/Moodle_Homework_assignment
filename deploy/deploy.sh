@@ -5,9 +5,12 @@ set -euo pipefail
 
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TF_DIR="$RAIZ/deploy/aws"
+DOCKERFILE="$RAIZ/Dockerfile"
+UV_LOCK="$RAIZ/uv.lock"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/moodle-mcp}"
+SSH_USER="${SSH_USER:-ubuntu}"
 MOODLE_URL="${MOODLE_URL:-https://aulavirtualmoodle.uleam.edu.ec/}"
-REMOTE_DIR="/opt/moodle-mcp"
+REMOTE_DIR="${REMOTE_DIR:-/opt/moodle-mcp}"
 
 for cmd in terraform ssh rsync curl; do
   command -v "$cmd" >/dev/null || { echo "Falta el comando requerido: $cmd" >&2; exit 1; }
@@ -19,7 +22,7 @@ HOST="$(tf_out public_host)"
 MCP_URL="$(tf_out mcp_url)"
 
 SSH_OPTS=(-i "$SSH_KEY" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15)
-SSH=(ssh "${SSH_OPTS[@]}" "ubuntu@$IP")
+SSH=(ssh "${SSH_OPTS[@]}" "${SSH_USER}@$IP")
 
 echo "==> Servidor: $IP ($HOST)"
 
@@ -32,6 +35,20 @@ done
 "${SSH[@]}" 'sudo cloud-init status --wait' || true
 "${SSH[@]}" 'docker compose version >/dev/null' \
   || { echo "Docker no quedo instalado; revisa /var/log/cloud-init-output.log en el servidor" >&2; exit 1; }
+
+# La imagen base de Playwright (Dockerfile) debe ser la misma version que la libreria de uv.lock.
+echo "==> Comprobando version de Playwright (Dockerfile y uv.lock)"
+PW_DOCKER="$(sed -n 's/^ARG PLAYWRIGHT_VERSION=//p' "$DOCKERFILE" | head -n 1)"
+PW_LOCK="$(awk '/^name = "playwright"$/ {getline; if ($0 ~ /^version = /) {gsub(/^version = "|"$/, ""); print; exit}}' "$UV_LOCK")"
+if [ -z "$PW_DOCKER" ] || [ -z "$PW_LOCK" ]; then
+  echo "No se pudo leer la version de Playwright de Dockerfile o de uv.lock" >&2
+  exit 1
+fi
+if [ "$PW_DOCKER" != "$PW_LOCK" ]; then
+  echo "La version de Playwright del Dockerfile ($PW_DOCKER) no coincide con uv.lock ($PW_LOCK): actualiza ARG PLAYWRIGHT_VERSION" >&2
+  exit 1
+fi
+echo "Playwright $PW_LOCK: Dockerfile y uv.lock coinciden."
 
 echo "==> Sincronizando codigo"
 # Mantener alineado con .dockerignore. El .env del servidor y deploy/aws no se tocan ni se envian.
@@ -46,7 +63,7 @@ rsync -az --delete \
   --exclude '*.docx' --exclude '*.pdf' --exclude '*.log' \
   --exclude '/tests/' --exclude '/docs/' --exclude '/examples/' --exclude '/scripts/' \
   --exclude 'deploy/aws/' --exclude 'deploy/.env' \
-  "$RAIZ/" "ubuntu@$IP:$REMOTE_DIR/"
+  "$RAIZ/" "${SSH_USER}@$IP:$REMOTE_DIR/"
 
 echo "==> Preparando deploy/.env (solo la primera vez)"
 "${SSH[@]}" bash -s -- "$HOST" "$MOODLE_URL" "$REMOTE_DIR" <<'REMOTO'
@@ -78,7 +95,7 @@ for i in $(seq 1 30); do
   sleep 10
 done
 if [ "$ok" -ne 1 ]; then
-  echo "El servicio no respondio. Revisa: ssh -i $SSH_KEY ubuntu@$IP 'cd $REMOTE_DIR/deploy && docker compose logs --tail=100'" >&2
+  echo "El servicio no respondio. Revisa: ssh -i $SSH_KEY ${SSH_USER}@$IP 'cd $REMOTE_DIR/deploy && docker compose logs --tail=100'" >&2
   exit 1
 fi
 

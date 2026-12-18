@@ -50,6 +50,16 @@ docker compose ps
 
 Actualizar: vuelve a ejecutar `deploy/deploy.sh` (reconstruye la imagen; los datos de `/data` y el secreto se conservan).
 
+## Variables opcionales
+
+`deploy/deploy.sh` acepta estas variables de entorno (por defecto, los valores indicados):
+
+- `REMOTE_DIR` (`/opt/moodle-mcp`): carpeta del código en el servidor.
+- `SSH_USER` (`ubuntu`): usuario SSH de la instancia.
+- `MOODLE_URL`: Moodle al que se conecta el servidor.
+
+Los ajustes de la aplicación se definen en `deploy/.env` del servidor (ver `.env.example`): `APP_MEM_LIMIT` (`2500m`), `APP_MEMSWAP_LIMIT` (`3g`), `APP_CPUS` (`1.8`), `APP_SHM_SIZE` (`1gb`) y `DOCKER_MTU` (`1400`).
+
 ## Apagar y no pagar
 
 - Pausar (conserva datos y IP): `aws ec2 stop-instances --instance-ids <id>`. El disco (~2 USD/mes) y la IP elástica sin instancia en marcha (~3,6 USD/mes) siguen cobrándose.
@@ -69,5 +79,6 @@ Apagada, solo pagas disco e IP (~5 USD). Los precios pueden variar: revísalos e
 ## Notas
 
 - Let's Encrypt limita certificados por dominio exacto; sslip.io está en la Public Suffix List, así que no compartes cupo con otros. Si falla, Caddy prueba ZeroSSL solo.
+- `ignore_changes = [ami]` (en `deploy/aws/main.tf`) hace que una AMI nueva no recree la instancia (se perderían los datos del volumen). Las actualizaciones del sistema llegan por unattended-upgrades.
 - Chromium corre como usuario no root (`pwuser`). Playwright lo lanza con `--no-sandbox` por defecto (el sandbox necesita user namespaces, bloqueados por el seccomp de Docker); el aislamiento lo da el contenedor.
 - `terraform.tfstate` contiene datos de tu cuenta: no lo subas al repositorio (ya está en `deploy/aws/.gitignore`).

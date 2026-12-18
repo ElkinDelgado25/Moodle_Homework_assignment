@@ -18,11 +18,11 @@ services:
     volumes:
       - moodle-data:/data
     # Chromium necesita memoria compartida: el /dev/shm por defecto de Docker (64 MB) lo hace fallar.
-    shm_size: "1gb"
+    shm_size: "${APP_SHM_SIZE:-1gb}"
     # t3.medium = 4 GB de RAM (+2 GB de swap): se deja margen para el sistema y Caddy.
-    mem_limit: 2500m
-    memswap_limit: 3g
-    cpus: 1.8
+    mem_limit: ${APP_MEM_LIMIT:-2500m}
+    memswap_limit: ${APP_MEMSWAP_LIMIT:-3g}
+    cpus: "${APP_CPUS:-1.8}"
     pids_limit: 512
     # Solo Caddy lo alcanza (red interna de compose); no se publica el puerto 8000.
     expose:
@@ -68,4 +68,4 @@ networks:
     driver_opts:
       # La ruta de AWS al Moodle de la ULEAM descarta paquetes de 1500 bytes sin avisar (agujero negro de PMTU):
       # el ClientHello TLS de Chromium (~1,8 KB) nunca llega y el acceso se cuelga. Con 1400 los segmentos caben.
-      com.docker.network.driver.mtu: "1400"
+      com.docker.network.driver.mtu: "${DOCKER_MTU:-1400}"
