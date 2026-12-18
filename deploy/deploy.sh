@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Despliega moodle-mcp en la EC2 creada con Terraform (deploy/aws).
+# Uso: deploy/deploy.sh            (opcional: MOODLE_URL=... SSH_KEY=... deploy/deploy.sh)
+set -euo pipefail
+
+RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TF_DIR="$RAIZ/deploy/aws"
+SSH_KEY="${SSH_KEY:-$HOME/.ssh/moodle-mcp}"
+MOODLE_URL="${MOODLE_URL:-https://aulavirtualmoodle.uleam.edu.ec/}"
+REMOTE_DIR="/opt/moodle-mcp"
+
+for cmd in terraform ssh rsync curl; do
+  command -v "$cmd" >/dev/null || { echo "Falta el comando requerido: $cmd" >&2; exit 1; }
+done
+
+tf_out() { terraform -chdir="$TF_DIR" output -raw "$1"; }
+IP="$(tf_out public_ip)"
+HOST="$(tf_out public_host)"
+MCP_URL="$(tf_out mcp_url)"
+
+SSH_OPTS=(-i "$SSH_KEY" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15)
+SSH=(ssh "${SSH_OPTS[@]}" "ubuntu@$IP")
+
+echo "==> Servidor: $IP ($HOST)"
+
+echo "==> Esperando SSH y cloud-init (instala Docker; puede tardar unos minutos)"
+for i in $(seq 1 30); do
+  "${SSH[@]}" true 2>/dev/null && break
+  [ "$i" -eq 30 ] && { echo "No se pudo conectar por SSH a $IP" >&2; exit 1; }
+  sleep 10
+done
+"${SSH[@]}" 'sudo cloud-init status --wait' || true
+"${SSH[@]}" 'docker compose version >/dev/null' \
+  || { echo "Docker no quedo instalado; revisa /var/log/cloud-init-output.log en el servidor" >&2; exit 1; }
+
+echo "==> Sincronizando codigo"
+# Mantener alineado con .dockerignore. El .env del servidor y deploy/aws no se tocan ni se envian.
+rsync -az --delete \
+  -e "ssh ${SSH_OPTS[*]}" \
+  --exclude '.git/' --exclude '.github/' --exclude '.venv/' --exclude '.env' --exclude '.env.*' \
+  --exclude '.aws/' --exclude '.agents/' --exclude '.codex/' --exclude '.cursor/' --exclude '.vscode/' \
+  --exclude '.pytest_cache/' --exclude '.ruff_cache/' --exclude '__pycache__/' --exclude '*.py[cod]' \
+  --exclude 'dist/' --exclude 'build/' --exclude '*.egg-info/' --exclude 'node_modules/' \
+  --exclude '/output/' --exclude '/private/' --exclude '.moodle-*' --exclude 'playwright/.auth/' \
+  --exclude 'credentials*.env' --exclude 'document_profile*.json' \
+  --exclude '*.docx' --exclude '*.pdf' --exclude '*.log' \
+  --exclude '/tests/' --exclude '/docs/' --exclude '/examples/' --exclude '/scripts/' \
+  --exclude 'deploy/aws/' --exclude 'deploy/.env' \
+  "$RAIZ/" "ubuntu@$IP:$REMOTE_DIR/"
+
+echo "==> Preparando deploy/.env (solo la primera vez)"
+"${SSH[@]}" bash -s -- "$HOST" "$MOODLE_URL" "$REMOTE_DIR" <<'REMOTO'
+set -euo pipefail
+host="$1"; moodle_url="$2"; dir="$3"
+envfile="$dir/deploy/.env"
+if [ -f "$envfile" ]; then
+  echo "deploy/.env ya existe: se conserva (incluida MOODLE_SERVER_SECRET_KEY)."
+  exit 0
+fi
+umask 077
+{
+  echo "PUBLIC_HOST=$host"
+  echo "MOODLE_PUBLIC_URL=https://$host"
+  echo "MOODLE_URL=$moodle_url"
+  echo "MOODLE_SERVER_SECRET_KEY=$(openssl rand -hex 32)"
+  echo "MOODLE_DATA_DIR=/data"
+} > "$envfile"
+echo "deploy/.env creado con un secreto nuevo."
+REMOTO
+
+echo "==> Construyendo y levantando contenedores"
+"${SSH[@]}" "cd $REMOTE_DIR/deploy && docker compose up -d --build"
+
+echo "==> Esperando https://$HOST/healthz (el primer certificado tarda unos segundos)"
+ok=0
+for i in $(seq 1 30); do
+  if curl -fsS --max-time 10 "https://$HOST/healthz" >/dev/null 2>&1; then ok=1; break; fi
+  sleep 10
+done
+if [ "$ok" -ne 1 ]; then
+  echo "El servicio no respondio. Revisa: ssh -i $SSH_KEY ubuntu@$IP 'cd $REMOTE_DIR/deploy && docker compose logs --tail=100'" >&2
+  exit 1
+fi
+
+echo
+echo "Listo. URL del conector para claude.ai (Ajustes > Conectores > Anadir conector personalizado):"
+echo "  $MCP_URL"
