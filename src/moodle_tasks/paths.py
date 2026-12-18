@@ -3,6 +3,7 @@
 import os
 import sys
 import unicodedata
+from contextvars import ContextVar
 from pathlib import Path
 
 from .storage import default_env_file, sessions_dir, user_cache_dir, user_config_dir
@@ -24,6 +25,18 @@ WINDOWS_RESERVED_NAMES = frozenset({"CON", "PRN", "AUX", "NUL",
                                     *(f"{device}{digit}" for device in ("COM", "LPT") for digit in "123456789\u00b9\u00b2\u00b3")})
 # /run queda fuera: /run/media contiene memorias USB y discos externos del usuario.
 SYSTEM_ROOTS = ("/proc", "/sys", "/dev", "/etc", "/boot")
+
+
+# Modo remoto: carpeta del usuario de la llamada en curso. Fuera de ella no se lee ni se escribe nada. None en stdio.
+# ToolsBase.run la fija en el hilo que ejecuta la herramienta; las funciones de este módulo, las descargas y la
+# entrega la consultan sin tener que recibirla como parámetro.
+FILES_ROOT: ContextVar[Path | None] = ContextVar("moodle_files_root", default=None)
+# Carpetas del usuario que nunca son archivos suyos: cookies de Moodle y perfil de LibreOffice.
+PRIVATE_FOLDERS = frozenset({"sessions", "libreoffice-profile"})
+
+
+def files_root() -> Path | None:
+    return FILES_ROOT.get()
 
 
 class UnsafePathError(ValueError):
@@ -109,10 +122,28 @@ def _protected_inodes() -> set[tuple[int, int]]:
     return found
 
 
+def confine(raw: str, root: Path, what: str) -> Path:
+    """Modo remoto: ruta absoluta o relativa a root, resuelta (sin «..» ni enlaces que escapen) y dentro de root."""
+    real_root = Path(os.path.realpath(root))
+    candidate = Path(raw)
+    path = Path(os.path.realpath(candidate if candidate.is_absolute() else real_root / candidate))
+    relative = path.relative_to(real_root).parts if _inside(path, real_root) else None
+    if relative is None or (relative and relative[0] in PRIVATE_FOLDERS):
+        raise ValueError(f"{what} debe estar dentro de tu carpeta de archivos del servidor: usa una ruta que haya "
+                         "devuelto una herramienta o una relativa a esa carpeta (p. ej. entregas/informe.pdf).")
+    hidden = next((part for part in relative if part.startswith(".")), None)
+    if hidden:
+        raise ValueError(f"{what} pasa por un archivo o carpeta oculta ({hidden}); no se puede usar.")
+    return path
+
+
 def resolve_local_file(raw: str) -> Path:
     """Resuelve enlaces simbólicos y rechaza rutas protegidas antes de abrir el archivo."""
     if not isinstance(raw, str) or not raw.strip() or "\x00" in raw:
         raise ValueError("La ruta local está vacía o no es válida.")
+    root = files_root()
+    if root is not None:
+        return confine(raw, root, "La ruta")
     candidate = _expand(raw)
     if not candidate.is_absolute():
         raise ValueError("Usa una ruta absoluta (o que empiece por ~) para el archivo local.")
@@ -158,6 +189,12 @@ def resolve_destination_directory(raw: str) -> Path:
     """Carpeta de salida absoluta, fuera de la configuración y de rutas del sistema."""
     if not isinstance(raw, str) or not raw.strip() or "\x00" in raw:
         raise ValueError("La carpeta de destino está vacía o no es válida.")
+    root = files_root()
+    if root is not None:
+        path = confine(raw, root, "La carpeta de destino")
+        if path.exists() and not path.is_dir():
+            raise ValueError("La carpeta de destino es un archivo.")
+        return path
     candidate = _expand(raw)
     if not candidate.is_absolute():
         raise ValueError("Usa una carpeta absoluta (o que empiece por ~) como destino.")
