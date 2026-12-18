@@ -10,12 +10,14 @@ import logging
 import mimetypes
 from collections.abc import Mapping
 from dataclasses import dataclass
+from importlib import resources
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.shared.auth import ProtectedResourceMetadata
+from mcp.types import Icon
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response
@@ -173,6 +175,10 @@ def build_app(settings: RemoteSettings, host: str = "127.0.0.1", limiter: RateLi
 
     server = create_server(
         tools=CurrentUserTools(registry), close=close, auth_server_provider=provider,
+        # Ícono del conector (spec MCP 2025-11-25): claude.ai lo pide por URL absoluta.
+        website_url=settings.public_url,
+        icons=[Icon(src=f"{settings.public_url}/icon.png", mime_type="image/png", sizes=["512x512"]),
+               Icon(src=f"{settings.public_url}/favicon.svg", mime_type="image/svg+xml", sizes=["any"])],
         auth=AuthSettings(
             issuer_url=settings.public_url, resource_server_url=resource_url,
             client_registration_options=ClientRegistrationOptions(enabled=True),
@@ -198,6 +204,19 @@ def build_app(settings: RemoteSettings, host: str = "127.0.0.1", limiter: RateLi
     @server.custom_route("/healthz", methods=["GET"])
     async def healthz(_request: Request) -> Response:
         return PlainTextResponse("ok", headers={"Cache-Control": "no-store"})
+
+    def icon_route(path: str, filename: str, media_type: str) -> None:
+        body = resources.files("moodle_tasks").joinpath("assets", filename).read_bytes()
+
+        async def serve_icon(_request: Request) -> Response:
+            return Response(body, media_type=media_type, headers={"Cache-Control": "public, max-age=86400"})
+
+        server.custom_route(path, methods=["GET"])(serve_icon)
+
+    for icon_path, icon_file, icon_type in (
+            ("/favicon.ico", "favicon.ico", "image/x-icon"), ("/favicon.svg", "icon.svg", "image/svg+xml"),
+            ("/icon.png", "icon.png", "image/png"), ("/apple-touch-icon.png", "apple-touch-icon.png", "image/png")):
+        icon_route(icon_path, icon_file, icon_type)
 
     @server.custom_route("/files/{token}", methods=["GET"])
     async def download(request: Request) -> Response:

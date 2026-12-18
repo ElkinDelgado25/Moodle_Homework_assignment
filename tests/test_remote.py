@@ -125,6 +125,26 @@ class OAuthFlowTests(RemoteTestCase):
             self.assertEqual(resource["resource"], "http://localhost:8000/mcp")
             self.assertEqual(resource["authorization_servers"], ["http://localhost:8000"])
 
+    def test_icons_are_public_with_their_content_type(self):
+        for path, kind in (("/favicon.ico", "image/x-icon"), ("/favicon.svg", "image/svg+xml"),
+                           ("/icon.png", "image/png"), ("/apple-touch-icon.png", "image/png")):
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200, path)
+            self.assertEqual(response.headers["content-type"].split(";")[0], kind, path)
+            self.assertEqual(response.headers["cache-control"], "public, max-age=86400", path)
+            self.assertTrue(response.content, path)
+        self.assertTrue(self.client.get("/icon.png").content.startswith(b"\x89PNG"))
+
+    def test_initialize_declares_the_icons(self):
+        access = self.connect()["access_token"]
+        response = self.call(access, "initialize", {
+            "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
+        info = rpc_result(response)["result"]["serverInfo"]
+        self.assertEqual(info["websiteUrl"], "http://localhost:8000")
+        sources = {icon["src"]: icon["mimeType"] for icon in info["icons"]}
+        self.assertEqual(sources, {"http://localhost:8000/icon.png": "image/png",
+                                   "http://localhost:8000/favicon.svg": "image/svg+xml"})
+
     def test_full_flow_then_mcp_tools_with_the_bearer(self):
         tokens = self.connect()
         self.assertEqual(tokens["token_type"], "Bearer")
