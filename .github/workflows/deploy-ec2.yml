@@ -1,0 +1,196 @@
+name: Despliegue en EC2
+
+on:
+  push:
+    branches: [moodle-mcp-on-cloud]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Un solo despliegue a la vez; uno en curso nunca se cancela a medias.
+concurrency:
+  group: deploy-ec2
+  cancel-in-progress: false
+
+jobs:
+  docker-build:
+    name: Construir y probar la imagen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Comprobar versión de Playwright (Dockerfile y uv.lock)
+        run: |
+          PW_DOCKER="$(sed -n 's/^ARG PLAYWRIGHT_VERSION=//p' Dockerfile | head -n 1)"
+          PW_LOCK="$(awk '/^name = "playwright"$/ {getline; if ($0 ~ /^version = /) {gsub(/^version = "|"$/, ""); print; exit}}' uv.lock)"
+          if [ -z "$PW_DOCKER" ] || [ -z "$PW_LOCK" ]; then
+            echo "No se pudo leer la versión de Playwright de Dockerfile o uv.lock" >&2
+            exit 1
+          fi
+          if [ "$PW_DOCKER" != "$PW_LOCK" ]; then
+            echo "Playwright del Dockerfile ($PW_DOCKER) no coincide con uv.lock ($PW_LOCK)" >&2
+            exit 1
+          fi
+          echo "Playwright $PW_LOCK: Dockerfile y uv.lock coinciden."
+
+      - name: Construir la imagen
+        run: docker build --build-arg GIT_SHA="${{ github.sha }}" -t moodle-mcp:ci .
+
+      - name: Arrancar el contenedor con configuración de prueba
+        run: |
+          docker run -d --name mcp-ci --shm-size=1g \
+            -e MOODLE_URL=https://example.invalid \
+            -e MOODLE_PUBLIC_URL=http://localhost:8000 \
+            -e MOODLE_SERVER_SECRET_KEY="$(openssl rand -hex 32)" \
+            -e MOODLE_DATA_DIR=/data \
+            --tmpfs /data:uid=1000,gid=1000,mode=0700 \
+            -p 127.0.0.1:8000:8000 \
+            moodle-mcp:ci
+
+      - name: Esperar /healthz
+        run: |
+          for _ in $(seq 1 30); do
+            if [ "$(curl -fsS --max-time 5 http://127.0.0.1:8000/healthz 2>/dev/null || true)" = "ok" ]; then
+              echo "healthz = ok"; exit 0
+            fi
+            sleep 2
+          done
+          echo "/healthz no respondió ok en 60 s" >&2
+          exit 1
+
+      - name: Comprobar /version, metadatos OAuth y /mcp sin token
+        run: |
+          COMMIT="$(curl -fsS http://127.0.0.1:8000/version | sed -n 's/.*"commit" *: *"\([^"]*\)".*/\1/p')"
+          echo "commit en la imagen: $COMMIT"
+          [ "$COMMIT" = "${{ github.sha }}" ] || { echo "El commit de la imagen no coincide con github.sha" >&2; exit 1; }
+          CODE="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/.well-known/oauth-authorization-server)"
+          [ "$CODE" = "200" ] || { echo "oauth-authorization-server devolvió $CODE (se esperaba 200)" >&2; exit 1; }
+          CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8000/mcp)"
+          [ "$CODE" = "401" ] || { echo "POST /mcp sin token devolvió $CODE (se esperaba 401)" >&2; exit 1; }
+
+      - name: Lanzar Chromium dentro del contenedor
+        run: |
+          docker exec mcp-ci python -c "
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              b = p.chromium.launch()
+              print('Chromium', b.version)
+              b.close()
+          "
+
+      - name: Registros del contenedor (solo si falla)
+        if: failure()
+        run: docker logs mcp-ci || true
+
+      - name: Parar el contenedor
+        if: always()
+        run: docker rm -f mcp-ci || true
+
+  deploy:
+    name: Desplegar en la EC2
+    needs: docker-build
+    if: github.ref == 'refs/heads/moodle-mcp-on-cloud'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      REPO: ${{ github.repository }}
+      SHA: ${{ github.sha }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+          role-session-name: deploy-ec2
+
+      - name: Localizar la instancia (datos enmascarados)
+        run: |
+          set -euo pipefail
+          read -r INSTANCE_ID IP < <(aws ec2 describe-instances \
+            --filters "Name=tag:Name,Values=moodle-mcp" "Name=instance-state-name,Values=running" \
+            --query 'Reservations[].Instances[].[InstanceId,PublicIpAddress]' --output text | head -n 1) || true
+          # Enmascarar de inmediato: el repositorio y los registros son públicos.
+          if [ -n "${INSTANCE_ID:-}" ]; then echo "::add-mask::$INSTANCE_ID"; fi
+          if [ -n "${IP:-}" ] && [ "$IP" != "None" ]; then
+            echo "::add-mask::$IP"
+            HOST="${IP//./-}.sslip.io"
+            echo "::add-mask::$HOST"
+          fi
+          if [ -z "${INSTANCE_ID:-}" ] || [ -z "${IP:-}" ] || [ "$IP" = "None" ]; then
+            echo "::error::No hay una instancia en estado running con la etiqueta Name=moodle-mcp (¿está parada?)."
+            exit 1
+          fi
+          {
+            echo "INSTANCE_ID=$INSTANCE_ID"
+            echo "HOST=$HOST"
+          } >> "$GITHUB_ENV"
+
+      - name: Enviar el despliegue por SSM
+        run: |
+          set -euo pipefail
+          # Los valores se validan: el SHA y el repositorio solo contienen caracteres seguros.
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]
+          CMD="curl -fsSL --retry 3 -o /tmp/remote-update.sh https://raw.githubusercontent.com/$REPO/$SHA/deploy/remote-update.sh && bash /tmp/remote-update.sh $REPO $SHA; rc=\$?; rm -f /tmp/remote-update.sh; exit \$rc"
+          jq -n --arg c "$CMD" '{commands: [$c]}' > "$RUNNER_TEMP/ssm-params.json"
+          COMMAND_ID="$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "deploy $SHA" \
+            --timeout-seconds 900 \
+            --parameters "file://$RUNNER_TEMP/ssm-params.json" \
+            --query 'Command.CommandId' --output text)"
+          echo "COMMAND_ID=$COMMAND_ID" >> "$GITHUB_ENV"
+
+      - name: Esperar y mostrar el resultado
+        run: |
+          set -uo pipefail
+          # El waiter agota ~100 s por intento; si expira se sondea hasta ~15 min.
+          aws ssm wait command-executed --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" >/dev/null 2>&1 || true
+          STATUS=""
+          for _ in $(seq 1 90); do
+            STATUS="$(aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)"
+            case "$STATUS" in Success|Failed|Cancelled|TimedOut|Cancelling) break ;; esac
+            sleep 10
+          done
+          echo "::group::Salida estándar"
+          aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" --query StandardOutputContent --output text
+          echo "::endgroup::"
+          echo "::group::Salida de error"
+          aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" --query StandardErrorContent --output text
+          echo "::endgroup::"
+          echo "Estado del comando SSM: $STATUS"
+          [ "$STATUS" = "Success" ] || { echo "::error::El despliegue por SSM terminó con estado $STATUS"; exit 1; }
+
+      - name: Verificar desde fuera que corre el commit nuevo
+        run: |
+          set -uo pipefail
+          for _ in $(seq 1 30); do
+            COMMIT="$(curl -fsS --max-time 10 "https://$HOST/version" 2>/dev/null | sed -n 's/.*"commit" *: *"\([^"]*\)".*/\1/p' || true)"
+            HEALTH="$(curl -fsS --max-time 10 "https://$HOST/healthz" 2>/dev/null || true)"
+            if [ "$COMMIT" = "$SHA" ] && [ "$HEALTH" = "ok" ]; then
+              echo "Commit $SHA en ejecución y /healthz = ok."
+              {
+                echo "### Despliegue en EC2"
+                echo "- Commit desplegado: \`$SHA\`"
+                echo "- Resultado: correcto (commit verificado por HTTPS y /healthz = ok)"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 10
+          done
+          {
+            echo "### Despliegue en EC2"
+            echo "- Commit esperado: \`$SHA\`"
+            echo "- Resultado: FALLÓ la verificación externa (commit o /healthz no coinciden)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::La verificación externa no confirmó el commit $SHA"
+          exit 1
