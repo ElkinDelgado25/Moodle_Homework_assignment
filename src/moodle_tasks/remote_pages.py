@@ -13,6 +13,7 @@ body { margin:0; min-height:100vh; display:flex; align-items:center; justify-con
        background:var(--bg); color:var(--text); font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
 main { width:100%; max-width:420px; background:var(--card); border:1px solid var(--line); border-radius:14px;
        padding:32px 28px; box-shadow:0 6px 24px rgba(0,0,0,.08); }
+img.logo { display:block; border-radius:11px; margin:0 0 14px; }
 h1 { font-size:1.35rem; line-height:1.3; margin:0 0 6px; }
 p { margin:0 0 16px; }
 .muted { color:var(--muted); font-size:.9rem; }
@@ -33,21 +34,26 @@ HEADERS = {
     "X-Frame-Options": "DENY",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+    "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; "
                                "base-uri 'none'; frame-ancestors 'none'",
 }
+
+
+ICONS = ('<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/icon.png" type="image/png">'
+         '<link rel="apple-touch-icon" href="/apple-touch-icon.png">')
 
 
 def _page(title: str, body: str, head: str = "") -> str:
     return (f'<!doctype html><html lang="es"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f'<meta name="robots" content="noindex"><title>{escape(title)}</title>{head}'
+            f'<meta name="robots" content="noindex">{ICONS}<title>{escape(title)}</title>{head}'
             f"<style>{STYLE}</style></head><body><main>{body}</main></body></html>")
 
 
 def login_page(request_id: str, csrf: str, error: str | None = None, username: str = "") -> str:
     message = f'<div class="error" role="alert">{escape(error)}</div>' if error else ""
     body = f"""
+<img class="logo" src="/icon.png" width="48" height="48" alt="">
 <h1>Conectar Moodle ULEAM con Claude</h1>
 <p class="muted">Escribe tu usuario y contraseña de Moodle para que Claude pueda consultar tus tareas.</p>
 <form method="post" action="/login" autocomplete="on">
