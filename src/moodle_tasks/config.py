@@ -18,6 +18,8 @@ class Config:
     username: str
     password: str = field(repr=False)
     session_cache: bool = True
+    # Carpeta de la sesión guardada: None usa la de la caché del usuario; el modo remoto da una por usuario.
+    session_dir: Path | None = None
 
 
 ENV_FILE = default_env_file()

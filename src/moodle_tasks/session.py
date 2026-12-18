@@ -58,11 +58,13 @@ def _session_name(config: Config) -> str:
 
 
 def session_file(config: Config) -> Path:
-    return sessions_dir() / _session_name(config)
+    return (config.session_dir or sessions_dir()) / _session_name(config)
 
 
 def _remove_legacy_session(config: Config) -> None:
     """Hasta 0.4.4 la sesión se guardaba en la carpeta de configuración (Roaming en Windows)."""
+    if config.session_dir is not None:
+        return
     legacy = user_config_dir() / "sessions"
     try:
         (legacy / _session_name(config)).unlink(missing_ok=True)
