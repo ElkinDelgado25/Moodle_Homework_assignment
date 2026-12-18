@@ -48,7 +48,7 @@ jobs:
             -e MOODLE_PUBLIC_URL=http://localhost:8000 \
             -e MOODLE_SERVER_SECRET_KEY="$(openssl rand -hex 32)" \
             -e MOODLE_DATA_DIR=/data \
-            --tmpfs /data:uid=1000,gid=1000,mode=0700 \
+            -v mcp-ci-data:/data \
             -p 127.0.0.1:8000:8000 \
             moodle-mcp:ci
 
@@ -89,7 +89,9 @@ jobs:
 
       - name: Parar el contenedor
         if: always()
-        run: docker rm -f mcp-ci || true
+        run: |
+          docker rm -f mcp-ci || true
+          docker volume rm mcp-ci-data || true
 
   deploy:
     name: Desplegar en la EC2

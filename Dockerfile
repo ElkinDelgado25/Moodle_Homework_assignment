@@ -41,7 +41,7 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --locked --no-dev
 
-# Usuario sin privilegios (la imagen de Playwright ya trae "pwuser", uid 1000) y volumen de datos.
+# Usuario sin privilegios (la imagen de Playwright ya trae "pwuser", uid 1001) y volumen de datos.
 RUN mkdir -p /data && chown -R pwuser:pwuser /data /app
 USER pwuser
 
