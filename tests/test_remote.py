@@ -135,6 +135,12 @@ class OAuthFlowTests(RemoteTestCase):
             self.assertTrue(response.content, path)
         self.assertTrue(self.client.get("/icon.png").content.startswith(b"\x89PNG"))
 
+    def test_home_page_is_public_and_declares_the_icons(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('rel="icon" href="/favicon.svg"', response.text)
+        self.assertIn("Moodle MCP", response.text)
+
     def test_initialize_declares_the_icons(self):
         access = self.connect()["access_token"]
         response = self.call(access, "initialize", {

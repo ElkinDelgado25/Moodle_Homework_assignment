@@ -20,13 +20,14 @@ from mcp.shared.auth import ProtectedResourceMetadata
 from mcp.types import Icon
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 
 from .auth import login
 from .config import Config
 from .paths import protect_credentials
 from .remote_auth import LoginFlow, MoodleOAuthProvider, RateLimiter
 from .remote_files import FileLinks, content_disposition, resolve_download, start_cleanup
+from .remote_pages import HEADERS, home_page
 from .remote_store import RemoteStore, SecretKeyError, normalize_user, user_folder
 from .server import MoodleServer, MoodleTools, create_server
 from .session import moodle_page
@@ -200,6 +201,10 @@ def build_app(settings: RemoteSettings, host: str = "127.0.0.1", limiter: RateLi
     auth = server.settings.auth
     assert auth is not None and auth.resource_server_url is not None
     metadata = ProtectedResourceMetadata(resource=auth.resource_server_url, authorization_servers=[auth.issuer_url])
+
+    @server.custom_route("/", methods=["GET"])
+    async def home(_request: Request) -> Response:
+        return HTMLResponse(home_page(), headers={**HEADERS, "Cache-Control": "public, max-age=3600"})
 
     @server.custom_route("/healthz", methods=["GET"])
     async def healthz(_request: Request) -> Response:

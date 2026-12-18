@@ -84,3 +84,10 @@ def success_page(username: str, redirect_url: str, seconds: int = 2) -> str:
 
 def message_page(title: str, text: str) -> str:
     return _page(title, f"<h1>{escape(title)}</h1><p>{escape(text)}</p>")
+
+
+def home_page() -> str:
+    """Portada pública: identifica el servicio y declara sus íconos (los servicios de favicon leen esta página)."""
+    return _page("Moodle MCP", '<img class="logo" src="/icon.png" width="48" height="48" alt="">'
+                 "<h1>Moodle MCP</h1><p>Servidor MCP de Moodle ULEAM para Claude. "
+                 "Añádelo en claude.ai como conector personalizado con la dirección <code>/mcp</code> de este sitio.</p>")
