@@ -45,6 +45,10 @@ RUN uv sync --locked --no-dev
 RUN mkdir -p /data && chown -R pwuser:pwuser /data /app
 USER pwuser
 
+# Commit desplegado, expuesto en GET /version. Va al final para no invalidar la cache de capas en cada commit.
+ARG GIT_SHA=desconocido
+ENV MOODLE_GIT_SHA=$GIT_SHA
+
 VOLUME ["/data"]
 EXPOSE 8000
 

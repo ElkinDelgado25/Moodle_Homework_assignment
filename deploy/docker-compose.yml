@@ -8,6 +8,8 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile
+      args:
+        GIT_SHA: ${GIT_SHA:-desconocido}
     image: moodle-mcp:latest
     restart: unless-stopped
     environment:
