@@ -68,6 +68,22 @@ class ArchitectureTests(unittest.TestCase):
         output = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
         self.assertEqual(output.strip().splitlines()[-1], "[]")
 
+    def test_the_local_server_does_not_load_the_remote_mode(self):
+        # El modo remoto (OAuth, SQLite, cifrado) solo se importa con serve --http.
+        code = ("import sys\n"
+                "from moodle_tasks.server import create_server\n"
+                "create_server()\n"
+                "print(sorted(name for name in ('moodle_tasks.remote', 'moodle_tasks.remote_store', 'moodle_tasks.remote_auth')"
+                " if name in sys.modules))")
+        output = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(output.strip().splitlines()[-1], "[]")
+
+    def test_the_remote_store_and_pages_are_independent_of_the_browser_and_the_server(self):
+        for module in ("remote_store", "remote_pages"):
+            with self.subTest(module=module):
+                self.assertEqual(local_imports(module), set())
+        self.assertLessEqual(local_imports("remote_auth"), {"errors", "remote_pages", "remote_store"})
+
     def test_the_terminal_query_does_not_load_the_mcp_server_or_the_document_builders(self):
         # print_tasks con una tarea pendiente es lo que antes cargaba todo el servidor para pending_table.
         code = ("import contextlib, io, sys\n"
